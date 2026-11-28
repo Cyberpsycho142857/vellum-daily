@@ -13,7 +13,6 @@ export const VellumSplash: React.FC = () => {
   const showcase = useMemo(() => getDailyShadowboxes(dayKey)[3]!, [dayKey]);
 
   const [visibleCount, setVisibleCount] = useState(1);
-  const [pulse, setPulse] = useState(0);
   const [craftersToday, setCraftersToday] = useState(78);
   const [streak, setStreak] = useState(1);
 
@@ -27,7 +26,6 @@ export const VellumSplash: React.FC = () => {
   useEffect(() => {
     const id = window.setInterval(() => {
       setVisibleCount((prev) => (prev >= showcase.targetSheets.length ? 1 : prev + 1));
-      setPulse((p) => p + 1);
     }, 1350);
     return () => window.clearInterval(id);
   }, [showcase.targetSheets.length]);
@@ -51,8 +49,7 @@ export const VellumSplash: React.FC = () => {
         <div className="w-44 shrink-0 sm:w-64">
           <ShadowboxCanvas
             sheets={currentSheets}
-            slidePulse={pulse}
-            lastChangedSheetId={currentSheets[currentSheets.length - 1]?.id ?? null}
+            animatedSprings
             ariaLabel={`Vellum Daily #${dayNumber} Shadowbox Preview`}
           />
         </div>

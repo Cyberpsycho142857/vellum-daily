@@ -18,6 +18,7 @@ import {
   SpeakerSlash,
   SquareHalf,
   SquaresFour,
+  Stack,
   Swap,
   Trophy,
   X,
@@ -57,7 +58,6 @@ import {
   type PlayMode,
   type RotationSteps,
   type ShadowboxLevel,
-  type SheetAnimKind,
   type StageTier,
 } from '../shared/types.ts';
 import { ComposerModal } from './components/ComposerModal.tsx';
@@ -79,6 +79,7 @@ import {
 import {
   isSoundMuted,
   playDepthReorder,
+  playMatchHarmonic,
   playShadowboxComplete,
   playSheetTurn,
   playVellumSlide,
@@ -89,6 +90,12 @@ function shiftDayKey(dayKey: string, deltaDays: number): string {
   const parts = dayKey.split('-').map(Number);
   const utc = Date.UTC(parts[0] ?? 2026, (parts[1] ?? 11) - 1, (parts[2] ?? 28) + deltaDays);
   return new Date(utc).toISOString().slice(0, 10);
+}
+
+function initCumulativeAngles(list: readonly PaperSheet[]): Record<string, number> {
+  const map: Record<string, number> = {};
+  for (const s of list) map[s.id] = s.rotation * 90;
+  return map;
 }
 
 const STUDIO_CHAPTERS = [
@@ -119,7 +126,6 @@ function communityToLevel(item: CommunityPuzzleItem, idx: number): ShadowboxLeve
 }
 
 export const VellumApp: React.FC = () => {
-  // Support shared playable ?box=... Reddit challenge links right on mount!
   const urlSharedPuzzle = useMemo<CommunityPuzzleItem | null>(() => {
     const params = new URLSearchParams(window.location.search);
     const boxCode = params.get('box');
@@ -145,7 +151,6 @@ export const VellumApp: React.FC = () => {
     };
   }, []);
 
-  // Default to Daily #XXX for Reddit's Game of the Day Hackathon (unless opened via ?box= share link)
   const [playMode, setPlayMode] = useState<PlayMode>(() =>
     urlSharedPuzzle ? 'community' : 'daily'
   );
@@ -180,18 +185,37 @@ export const VellumApp: React.FC = () => {
   const [sheets, setSheets] = useState<PaperSheet[]>(() =>
     currentLevel.initialSheets.map((s) => ({ ...s }))
   );
+  const [cumulativeAngles, setCumulativeAngles] = useState<Record<string, number>>(() =>
+    initCumulativeAngles(currentLevel.initialSheets)
+  );
   const [undoStack, setUndoStack] = useState<PaperSheet[][]>([]);
   const [movesUsed, setMovesUsed] = useState(0);
-  const [slidePulse, setSlidePulse] = useState(0);
-  const [lastChangedSheetId, setLastChangedSheetId] = useState<string | null>(null);
-  const [lastAnimKind, setLastAnimKind] = useState<SheetAnimKind>('reorder');
   const [hoveredSheetId, setHoveredSheetId] = useState<string | null>(null);
   const [showCompare, setShowCompare] = useState(false);
+  const [view3D, setView3D] = useState(false);
   const [swapColorSourceId, setSwapColorSourceId] = useState<string | null>(null);
-  const [dragSheetIdx, setDragSheetIdx] = useState<number | null>(null);
   const [hintBanner, setHintBanner] = useState<string | null>(null);
   const [highlightedSheetId, setHighlightedSheetId] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
+  const [matchDeltaPulse, setMatchDeltaPulse] = useState<{ key: number; delta: number } | null>(null);
+
+  // 1:1 Pointer-Event Direct-Manipulation Card Drag State (Apple Design §2!)
+  const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [pointerDrag, setPointerDrag] = useState<{
+    sheetId: string;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    dx: number;
+    dy: number;
+    committed: boolean;
+    hasSwapped: boolean;
+  } | null>(null);
+  const pointerDragRef = useRef(pointerDrag);
+  useEffect(() => {
+    pointerDragRef.current = pointerDrag;
+  }, [pointerDrag]);
+  const justDraggedRef = useRef(false);
 
   const [replayVisibleCount, setReplayVisibleCount] = useState<number | null>(null);
 
@@ -237,7 +261,6 @@ export const VellumApp: React.FC = () => {
   );
   const solved = diff.exactMatch;
 
-  // Hydrate daily state & community shadowboxes from API / localStorage
   useEffect(() => {
     let cancelled = false;
     void fetchGameState(dayKey).then((res) => {
@@ -252,13 +275,14 @@ export const VellumApp: React.FC = () => {
         return merged.length > 0 ? merged : prev;
       });
 
-      // If starting fresh in daily mode on Stage 0 and it was already solved today, restore cleanly
       if (!urlSharedPuzzle && res.progress.stageSolvedSheets[0]) {
         const st0 = getDailyShadowboxes(dayKey)[0]!;
         const saved0 = res.progress.stageSolvedSheets[0];
         if (saved0.length === st0.targetSheets.length) {
           celebratedLevelRef.current = st0.id;
-          setSheets(saved0.map((s) => ({ ...s })));
+          const copy = saved0.map((s) => ({ ...s }));
+          setSheets(copy);
+          setCumulativeAngles(initCumulativeAngles(copy));
           setMovesUsed(res.progress.stageMoves[0] ?? st0.parMoves);
         }
       }
@@ -293,22 +317,29 @@ export const VellumApp: React.FC = () => {
 
       setUndoStack([]);
       setShowCompare(false);
+      setView3D(false);
       setSwapColorSourceId(null);
       setHintBanner(null);
       setHighlightedSheetId(null);
       setHoveredSheetId(null);
       setReplayVisibleCount(null);
+      setMatchDeltaPulse(null);
+      setPointerDrag(null);
 
       if (saved && saved.length === lvl.targetSheets.length) {
         celebratedLevelRef.current = lvl.id;
-        setSheets(saved.map((s) => ({ ...s })));
+        const copy = saved.map((s) => ({ ...s }));
+        setSheets(copy);
+        setCumulativeAngles(initCumulativeAngles(copy));
         setMovesUsed(
           (targetMode === 'daily' ? dailyProgress.stageMoves[idx] : studioProgress.bestMoves[idx]) ||
             lvl.parMoves
         );
       } else {
         celebratedLevelRef.current = null;
-        setSheets(lvl.initialSheets.map((s) => ({ ...s })));
+        const fresh = lvl.initialSheets.map((s) => ({ ...s }));
+        setSheets(fresh);
+        setCumulativeAngles(initCumulativeAngles(fresh));
         setMovesUsed(0);
       }
     },
@@ -323,10 +354,13 @@ export const VellumApp: React.FC = () => {
       setPlayMode('daily');
       setDailyIdx(0);
       celebratedLevelRef.current = null;
-      setSheets(st0.initialSheets.map((s) => ({ ...s })));
+      const fresh = st0.initialSheets.map((s) => ({ ...s }));
+      setSheets(fresh);
+      setCumulativeAngles(initCumulativeAngles(fresh));
       setUndoStack([]);
       setMovesUsed(0);
       setShowCompare(false);
+      setView3D(false);
       setSwapColorSourceId(null);
       setHintBanner(null);
       setHighlightedSheetId(null);
@@ -341,10 +375,12 @@ export const VellumApp: React.FC = () => {
       if (celebratedLevelRef.current === currentLevel.id) return;
       celebratedLevelRef.current = currentLevel.id;
       setShowCompare(false);
+      setView3D(false);
       setHintBanner(null);
       setHighlightedSheetId(null);
       setSwapColorSourceId(null);
       setHoveredSheetId(null);
+      setPointerDrag(null);
       playShadowboxComplete();
 
       const snapshot = finalSheets.map((s) => ({ ...s }));
@@ -415,7 +451,34 @@ export const VellumApp: React.FC = () => {
     [currentLevel, dayKey, dailyStages]
   );
 
-  // Step-by-step victory assembly replay timer
+  // Smooth FLIP helper so reordering cards animates neighbors gliding across rather than teleporting!
+  const animateCardFlipSwap = useCallback((mutateOrder: () => void, skipId?: string) => {
+    const beforeRects: Record<string, DOMRect> = {};
+    for (const [id, el] of Object.entries(cardRefs.current)) {
+      if (el) beforeRects[id] = el.getBoundingClientRect();
+    }
+    mutateOrder();
+    window.requestAnimationFrame(() => {
+      for (const [id, el] of Object.entries(cardRefs.current)) {
+        if (skipId && id === skipId) continue;
+        const prev = beforeRects[id];
+        if (!el || !prev) continue;
+        const next = el.getBoundingClientRect();
+        const deltaX = prev.left - next.left;
+        const deltaY = prev.top - next.top;
+        if (Math.abs(deltaX) > 1 || Math.abs(deltaY) > 1) {
+          el.animate(
+            [
+              { transform: `translate(${deltaX}px, ${deltaY}px)` },
+              { transform: 'translate(0px, 0px)' },
+            ],
+            { duration: 240, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }
+          );
+        }
+      }
+    });
+  }, []);
+
   useEffect(() => {
     if (replayVisibleCount === null) return;
     if (replayVisibleCount >= sheets.length) {
@@ -425,9 +488,6 @@ export const VellumApp: React.FC = () => {
     const timer = window.setTimeout(() => {
       const nextCount = replayVisibleCount + 1;
       setReplayVisibleCount(nextCount);
-      setLastChangedSheetId(sheets[nextCount - 1]?.id ?? null);
-      setLastAnimKind('reorder');
-      setSlidePulse((p) => p + 1);
       playVellumSlide(0.95 + nextCount * 0.08);
     }, 680);
     return () => window.clearTimeout(timer);
@@ -435,55 +495,73 @@ export const VellumApp: React.FC = () => {
 
   const applySheetChange = useCallback(
     (
-      changedId: string,
       updater: (prev: PaperSheet[]) => PaperSheet[],
-      animKind: SheetAnimKind
+      sound: 'rotate' | 'flip' | 'invert' | 'reorder',
+      countMove = true
     ) => {
       if (solved) return;
+      const prevPct = diff.matchPercent;
       const nextSheets = updater(sheets);
-      const nextMoves = movesUsed + 1;
-      setUndoStack((hist) => [...hist.slice(-29), sheets.map((s) => ({ ...s }))]);
+      const nextMoves = countMove ? movesUsed + 1 : movesUsed;
+      if (countMove) {
+        setUndoStack((hist) => [...hist.slice(-29), sheets.map((s) => ({ ...s }))]);
+      }
       setSheets(nextSheets);
       setMovesUsed(nextMoves);
-      setLastChangedSheetId(changedId);
-      setLastAnimKind(animKind);
-      setSlidePulse((p) => p + 1);
       setHintBanner(null);
       setHighlightedSheetId(null);
 
       const nextDiff = compareShadowboxGrids(targetGrid, compositeShadowboxGrid(nextSheets));
+      const pctDelta = nextDiff.matchPercent - prevPct;
+      if (pctDelta >= 3 && !nextDiff.exactMatch) {
+        setMatchDeltaPulse({ key: Date.now(), delta: pctDelta });
+      }
+
       if (nextDiff.exactMatch) {
-        handleVictorySolved(nextSheets, nextMoves);
-      } else if (animKind === 'rotate') {
-        playSheetTurn(560);
-      } else if (animKind === 'flip') {
-        playSheetTurn(640);
-      } else if (animKind === 'invert') {
-        playSheetTurn(730);
+        handleVictorySolved(nextSheets, Math.max(1, nextMoves));
       } else {
-        playDepthReorder();
+        if (sound === 'rotate') playSheetTurn(560);
+        else if (sound === 'flip') playSheetTurn(650);
+        else if (sound === 'invert') playSheetTurn(730);
+        else playDepthReorder();
+        if (pctDelta >= 3) {
+          playMatchHarmonic(nextDiff.matchPercent, pctDelta);
+        }
       }
     },
-    [solved, sheets, movesUsed, targetGrid, handleVictorySolved]
+    [solved, diff.matchPercent, sheets, movesUsed, targetGrid, handleVictorySolved]
   );
 
   const handleUndo = useCallback(() => {
     if (solved || undoStack.length === 0) return;
     const previous = undoStack[undoStack.length - 1]!;
     setUndoStack((hist) => hist.slice(0, -1));
-    setSheets(previous);
+    animateCardFlipSwap(() => {
+      setSheets(previous);
+      setCumulativeAngles((prevAng) => {
+        const next = { ...prevAng };
+        for (const s of previous) {
+          const curA = next[s.id] ?? s.rotation * 90;
+          const targetMod = s.rotation * 90;
+          const diffMod = (((targetMod - curA) % 360) + 540) % 360 - 180;
+          next[s.id] = curA + diffMod;
+        }
+        return next;
+      });
+    });
     setMovesUsed((m) => Math.max(0, m - 1));
-    setLastChangedSheetId(null);
-    setLastAnimKind('reorder');
-    setSlidePulse((p) => p + 1);
     setSwapColorSourceId(null);
     playVellumSlide(0.85);
-  }, [solved, undoStack]);
+  }, [solved, undoStack, animateCardFlipSwap]);
 
   const handleRotateSheet = useCallback(
     (sheetId: string) => {
+      if (solved) return;
+      setCumulativeAngles((prev) => ({
+        ...prev,
+        [sheetId]: (prev[sheetId] ?? 0) + 90,
+      }));
       applySheetChange(
-        sheetId,
         (prev) =>
           prev.map((s) =>
             s.id === sheetId ? { ...s, rotation: ((s.rotation + 1) % 4) as RotationSteps } : s
@@ -491,50 +569,149 @@ export const VellumApp: React.FC = () => {
         'rotate'
       );
     },
-    [applySheetChange]
+    [solved, applySheetChange]
   );
 
   const handleFlipSheet = useCallback(
     (sheetId: string) => {
-      if (!currentLevel.allowFlip) return;
+      if (!currentLevel.allowFlip || solved) return;
       applySheetChange(
-        sheetId,
         (prev) => prev.map((s) => (s.id === sheetId ? { ...s, flipped: !s.flipped } : s)),
         'flip'
       );
     },
-    [currentLevel.allowFlip, applySheetChange]
+    [currentLevel.allowFlip, solved, applySheetChange]
   );
 
   const handleInvertSheet = useCallback(
     (sheetId: string) => {
-      if (!currentLevel.allowInvert) return;
+      if (!currentLevel.allowInvert || solved) return;
       applySheetChange(
-        sheetId,
         (prev) => prev.map((s) => (s.id === sheetId ? { ...s, inverted: !s.inverted } : s)),
         'invert'
       );
     },
-    [currentLevel.allowInvert, applySheetChange]
+    [currentLevel.allowInvert, solved, applySheetChange]
   );
 
   const handleMoveSheet = useCallback(
-    (fromIdx: number, toIdx: number) => {
-      if (toIdx < 0 || toIdx >= sheets.length || fromIdx === toIdx) return;
-      const movedId = sheets[fromIdx]!.id;
-      applySheetChange(
-        movedId,
-        (prev) => {
-          const next = [...prev];
-          const [moved] = next.splice(fromIdx, 1);
-          next.splice(toIdx, 0, moved!);
-          return next;
-        },
-        'reorder'
-      );
+    (fromIdx: number, toIdx: number, countMove = true, skipFlipId?: string) => {
+      if (toIdx < 0 || toIdx >= sheets.length || fromIdx === toIdx || solved) return;
+      animateCardFlipSwap(() => {
+        applySheetChange(
+          (prev) => {
+            const next = [...prev];
+            const [moved] = next.splice(fromIdx, 1);
+            next.splice(toIdx, 0, moved!);
+            return next;
+          },
+          'reorder',
+          countMove
+        );
+      }, skipFlipId);
     },
-    [sheets, applySheetChange]
+    [sheets.length, solved, animateCardFlipSwap, applySheetChange]
   );
+
+  // Direct 1:1 Window-Tracked Pointer Drag Handlers (never hijacks click events on inner buttons!)
+  const sheetsRef = useRef(sheets);
+  const handleMoveSheetRef = useRef(handleMoveSheet);
+  useEffect(() => {
+    sheetsRef.current = sheets;
+    handleMoveSheetRef.current = handleMoveSheet;
+  }, [sheets, handleMoveSheet]);
+
+  const handleCardPointerDown = (e: React.PointerEvent<HTMLDivElement>, sheetId: string) => {
+    if (solved) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('button[data-no-drag="true"]')) return;
+
+    setHoveredSheetId(sheetId);
+    const nextDrag = {
+      sheetId,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      dx: 0,
+      dy: 0,
+      committed: false,
+      hasSwapped: false,
+    };
+    pointerDragRef.current = nextDrag;
+    setPointerDrag(nextDrag);
+  };
+
+  const isPointerTracking = pointerDrag !== null;
+  useEffect(() => {
+    if (!isPointerTracking) return;
+
+    const onWindowPointerMove = (e: PointerEvent) => {
+      const cur = pointerDragRef.current;
+      if (!cur || e.pointerId !== cur.pointerId) return;
+      const dx = e.clientX - cur.startX;
+      const dy = e.clientY - cur.startY;
+      const committed = cur.committed || Math.hypot(dx, dy) > 8;
+      if (!committed) return;
+
+      const curSheets = sheetsRef.current;
+      const curIdx = curSheets.findIndex((s) => s.id === cur.sheetId);
+      if (curIdx !== -1) {
+        for (let otherIdx = 0; otherIdx < curSheets.length; otherIdx++) {
+          if (otherIdx === curIdx) continue;
+          const otherId = curSheets[otherIdx]!.id;
+          const otherEl = cardRefs.current[otherId];
+          if (!otherEl) continue;
+          const rect = otherEl.getBoundingClientRect();
+          const insideX = e.clientX >= rect.left + 8 && e.clientX <= rect.right - 8;
+          const insideY = e.clientY >= rect.top - 18 && e.clientY <= rect.bottom + 18;
+          if (insideX && insideY) {
+            const isFirstSwapInDrag = !cur.hasSwapped;
+            handleMoveSheetRef.current(curIdx, otherIdx, isFirstSwapInDrag, cur.sheetId);
+            const resetDrag = {
+              sheetId: cur.sheetId,
+              pointerId: cur.pointerId,
+              startX: e.clientX,
+              startY: e.clientY,
+              dx: 0,
+              dy: 0,
+              committed: true,
+              hasSwapped: true,
+            };
+            pointerDragRef.current = resetDrag;
+            setPointerDrag(resetDrag);
+            return;
+          }
+        }
+      }
+
+      const movedDrag = { ...cur, dx, dy, committed: true };
+      pointerDragRef.current = movedDrag;
+      setPointerDrag(movedDrag);
+    };
+
+    const onWindowPointerUp = (e: PointerEvent) => {
+      const cur = pointerDragRef.current;
+      if (!cur || e.pointerId !== cur.pointerId) return;
+      if (cur.committed) {
+        justDraggedRef.current = true;
+        window.setTimeout(() => {
+          justDraggedRef.current = false;
+        }, 100);
+      }
+      pointerDragRef.current = null;
+      setPointerDrag(null);
+    };
+
+    window.addEventListener('pointermove', onWindowPointerMove, { passive: true });
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerUp);
+    return () => {
+      window.removeEventListener('pointermove', onWindowPointerMove);
+      window.removeEventListener('pointerup', onWindowPointerUp);
+      window.removeEventListener('pointercancel', onWindowPointerUp);
+    };
+  }, [isPointerTracking]);
 
   const handleColorSwapTap = useCallback(
     (sheetId: string) => {
@@ -550,7 +727,6 @@ export const VellumApp: React.FC = () => {
       const srcId = swapColorSourceId;
       setSwapColorSourceId(null);
       applySheetChange(
-        sheetId,
         (prev) => {
           const a = prev.find((s) => s.id === srcId);
           const b = prev.find((s) => s.id === sheetId);
@@ -575,7 +751,6 @@ export const VellumApp: React.FC = () => {
     if (highlightedSheetId === hint.sheetId && hintBanner === hint.message) {
       if (hint.action === 'color') {
         applySheetChange(
-          hint.sheetId,
           (prev) => {
             const donor = prev.find(
               (s) =>
@@ -597,21 +772,24 @@ export const VellumApp: React.FC = () => {
         );
       } else if (hint.action === 'invert') {
         applySheetChange(
-          hint.sheetId,
           (prev) =>
             prev.map((s) => (s.id === hint.sheetId ? { ...s, inverted: hint.targetInverted } : s)),
           'invert'
         );
       } else if (hint.action === 'flip') {
         applySheetChange(
-          hint.sheetId,
           (prev) =>
             prev.map((s) => (s.id === hint.sheetId ? { ...s, flipped: hint.targetFlipped } : s)),
           'flip'
         );
       } else if (hint.action === 'rotate') {
+        setCumulativeAngles((prev) => {
+          const curA = prev[hint.sheetId] ?? 0;
+          const targetMod = hint.targetRotation * 90;
+          const deltaCw = (((targetMod - curA) % 360) + 360) % 360 || 90;
+          return { ...prev, [hint.sheetId]: curA + deltaCw };
+        });
         applySheetChange(
-          hint.sheetId,
           (prev) =>
             prev.map((s) => (s.id === hint.sheetId ? { ...s, rotation: hint.targetRotation } : s)),
           'rotate'
@@ -634,10 +812,13 @@ export const VellumApp: React.FC = () => {
       setPlayMode('community');
       setCommunityIdx(0);
       celebratedLevelRef.current = null;
-      setSheets(res.puzzle.initialSheets.map((s) => ({ ...s })));
+      const fresh = res.puzzle.initialSheets.map((s) => ({ ...s }));
+      setSheets(fresh);
+      setCumulativeAngles(initCumulativeAngles(fresh));
       setUndoStack([]);
       setMovesUsed(0);
       setShowCompare(false);
+      setView3D(false);
       setStatusToast(res.message);
       window.setTimeout(() => setStatusToast(null), 3200);
     }
@@ -671,13 +852,13 @@ export const VellumApp: React.FC = () => {
       if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
         if (solved) {
-          const maxCount = activeStages.length;
-          if (activeStageIndex < maxCount - 1) {
+          if (activeStageIndex < activeStages.length - 1) {
             loadLevel(playMode, activeStageIndex + 1);
           } else {
             setShowReport(true);
           }
         } else {
+          setView3D(false);
           setShowCompare(true);
         }
       }
@@ -724,22 +905,28 @@ export const VellumApp: React.FC = () => {
   const showOnboardingTip =
     playMode === 'daily' && dailyIdx === 0 && movesUsed === 0 && !solved && !hintBanner;
 
+  const progressColor =
+    solved || diff.matchPercent >= 88
+      ? '#148052'
+      : diff.matchPercent >= 62
+        ? '#d49a1a'
+        : '#8b8173';
+
   return (
     <div className="atelier-desk flex h-dvh w-full flex-col items-center justify-between overflow-hidden px-3 py-2 sm:px-6 sm:py-3.5">
       <div className="flex h-full w-full max-w-[840px] flex-col justify-between gap-1.5 sm:gap-2.5">
-        {/* 1. Museum Editorial Header (Zero-overflow on 390px, 714px, 1280px!) */}
+        {/* 1. Museum Editorial Header */}
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 md:flex-nowrap">
           <div className="order-1 flex shrink-0 items-center gap-1.5 sm:gap-2.5">
             <h1 className="font-editorial text-lg leading-none font-semibold tracking-[0.06em] text-[#1e1b18] uppercase sm:text-[25px]">
               VELLUM
             </h1>
 
-            {/* 3-Tab Mode Pill: Daily #018 | Studio 18 | Community */}
             <div className="num-tabular flex shrink-0 items-center rounded-full border border-[#3a2e1e]/20 bg-[#e6dfd1]/85 p-0.5 text-[10px] font-bold sm:text-[11px]">
               <button
                 type="button"
                 onClick={() => loadLevel('daily', dailyIdx)}
-                className={`rounded-full px-2 py-0.5 transition-colors ${
+                className={`icon-press rounded-full px-2 py-0.5 ${
                   playMode === 'daily'
                     ? 'bg-[#1e1b18] text-[#f6f1e6]'
                     : 'text-[#5b5349] hover:text-[#1e1b18]'
@@ -750,7 +937,7 @@ export const VellumApp: React.FC = () => {
               <button
                 type="button"
                 onClick={() => loadLevel('studio', studioIdx)}
-                className={`rounded-full px-2 py-0.5 transition-colors ${
+                className={`icon-press rounded-full px-2 py-0.5 ${
                   playMode === 'studio'
                     ? 'bg-[#1e1b18] text-[#f6f1e6]'
                     : 'text-[#5b5349] hover:text-[#1e1b18]'
@@ -761,7 +948,7 @@ export const VellumApp: React.FC = () => {
               <button
                 type="button"
                 onClick={() => loadLevel('community', communityIdx)}
-                className={`rounded-full px-2 py-0.5 transition-colors ${
+                className={`icon-press rounded-full px-2 py-0.5 ${
                   playMode === 'community'
                     ? 'bg-[#1e1b18] text-[#f6f1e6]'
                     : 'text-[#5b5349] hover:text-[#1e1b18]'
@@ -772,14 +959,13 @@ export const VellumApp: React.FC = () => {
             </div>
           </div>
 
-          {/* Center Navigator: Daily 6 OR Studio Chapters OR Community Browser + Compose CTA */}
           <nav className="num-tabular order-3 flex w-full shrink-0 items-center justify-center gap-1 md:order-2 md:w-auto md:gap-1.5">
             {playMode === 'daily' ? (
               <>
                 <button
                   type="button"
                   onClick={() => handleChangeDay(-1)}
-                  className="flex h-6 w-6 items-center justify-center rounded-full text-[#4d463c] hover:bg-[#1e1b18]/8"
+                  className="icon-press flex h-6 w-6 items-center justify-center rounded-full text-[#4d463c] hover:bg-[#1e1b18]/8"
                   title="Previous day"
                   aria-label="Previous day"
                 >
@@ -793,7 +979,7 @@ export const VellumApp: React.FC = () => {
                       key={st.id}
                       type="button"
                       onClick={() => loadLevel('daily', idx)}
-                      className={`relative flex h-6.5 w-6.5 items-center justify-center rounded-full border text-[11px] font-semibold transition-all sm:h-7.5 sm:w-7.5 sm:text-xs ${
+                      className={`icon-press relative flex h-6.5 w-6.5 items-center justify-center rounded-full border text-[11px] font-semibold sm:h-7.5 sm:w-7.5 sm:text-xs ${
                         active
                           ? 'border-[#1e1b18] bg-[#1e1b18] text-[#f6f1e6]'
                           : done
@@ -812,7 +998,7 @@ export const VellumApp: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleChangeDay(1)}
-                  className="flex h-6 w-6 items-center justify-center rounded-full text-[#4d463c] hover:bg-[#1e1b18]/8"
+                  className="icon-press flex h-6 w-6 items-center justify-center rounded-full text-[#4d463c] hover:bg-[#1e1b18]/8"
                   title="Next day"
                   aria-label="Next day"
                 >
@@ -824,7 +1010,7 @@ export const VellumApp: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => loadLevel('studio', ((currentStudioChapter + 2) % 3) * 6)}
-                  className="flex h-6 w-6 items-center justify-center rounded-full text-[#4d463c] hover:bg-[#1e1b18]/8"
+                  className="icon-press flex h-6 w-6 items-center justify-center rounded-full text-[#4d463c] hover:bg-[#1e1b18]/8"
                   title="Previous chapter"
                   aria-label="Previous chapter"
                 >
@@ -840,7 +1026,7 @@ export const VellumApp: React.FC = () => {
                       key={st.id}
                       type="button"
                       onClick={() => loadLevel('studio', idx)}
-                      className={`relative flex h-6.5 w-6.5 items-center justify-center rounded-full border text-[10.5px] font-semibold transition-all sm:h-7.5 sm:w-7.5 sm:text-xs ${
+                      className={`icon-press relative flex h-6.5 w-6.5 items-center justify-center rounded-full border text-[10.5px] font-semibold sm:h-7.5 sm:w-7.5 sm:text-xs ${
                         active
                           ? 'border-[#1e1b18] bg-[#1e1b18] text-[#f6f1e6]'
                           : done
@@ -859,7 +1045,7 @@ export const VellumApp: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => loadLevel('studio', ((currentStudioChapter + 1) % 3) * 6)}
-                  className="flex h-6 w-6 items-center justify-center rounded-full text-[#4d463c] hover:bg-[#1e1b18]/8"
+                  className="icon-press flex h-6 w-6 items-center justify-center rounded-full text-[#4d463c] hover:bg-[#1e1b18]/8"
                   title="Next chapter"
                   aria-label="Next chapter"
                 >
@@ -906,13 +1092,37 @@ export const VellumApp: React.FC = () => {
             )}
           </nav>
 
-          {/* Right Circular Atelier Icons (Compare, Undo, Gallery, Report, Mute) */}
+          {/* Right Circular Atelier Icons (3D Explode, Compare, Undo, Gallery, Report, Mute) */}
           <div className="order-2 flex shrink-0 items-center gap-1 md:order-3 md:gap-1.5">
             <button
               type="button"
-              onClick={() => setShowCompare((v) => !v)}
+              onClick={() => {
+                setView3D((v) => {
+                  const next = !v;
+                  if (next) setShowCompare(false);
+                  return next;
+                });
+                playVellumSlide(1.05);
+              }}
+              className={`icon-press flex h-7 w-7 items-center justify-center rounded-full border sm:h-8 sm:w-8 ${
+                view3D
+                  ? 'border-[#1e1b18] bg-[#1e1b18] text-[#f6f1e6]'
+                  : 'border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8'
+              }`}
+              title="Toggle 3D Exploded Layer Stack"
+              aria-label="Toggle 3D Layer Stack"
+            >
+              <Stack size={14} weight="bold" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setView3D(false);
+                setShowCompare((v) => !v);
+              }}
               disabled={solved}
-              className={`flex h-7 w-7 items-center justify-center rounded-full border transition-colors sm:h-8 sm:w-8 ${
+              className={`icon-press flex h-7 w-7 items-center justify-center rounded-full border sm:h-8 sm:w-8 ${
                 showCompare
                   ? 'border-[#1e1b18] bg-[#1e1b18] text-[#f6f1e6]'
                   : 'border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8 disabled:opacity-35'
@@ -927,7 +1137,7 @@ export const VellumApp: React.FC = () => {
               type="button"
               onClick={handleUndo}
               disabled={solved || undoStack.length === 0}
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] transition-colors hover:bg-[#1e1b18]/8 disabled:opacity-30 sm:h-8 sm:w-8"
+              className="icon-press flex h-7 w-7 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8 disabled:opacity-30 sm:h-8 sm:w-8"
               title="Undo last move (Z)"
               aria-label="Undo last move"
             >
@@ -937,7 +1147,7 @@ export const VellumApp: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowGallery(true)}
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] transition-colors hover:bg-[#1e1b18]/8 sm:h-8 sm:w-8"
+              className="icon-press flex h-7 w-7 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8 sm:h-8 sm:w-8"
               title="Browse All Shadowboxes & Create"
               aria-label="Shadowbox Catalog"
             >
@@ -947,7 +1157,7 @@ export const VellumApp: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowReport(true)}
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] transition-colors hover:bg-[#1e1b18]/8 sm:h-8 sm:w-8"
+              className="icon-press flex h-7 w-7 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8 sm:h-8 sm:w-8"
               title="Atelier Folio Report"
               aria-label="Atelier Folio Report"
             >
@@ -961,7 +1171,7 @@ export const VellumApp: React.FC = () => {
                 setMuted(next);
                 setSoundMuted(next);
               }}
-              className="flex h-7 w-7 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] transition-colors hover:bg-[#1e1b18]/8 sm:h-8 sm:w-8"
+              className="icon-press flex h-7 w-7 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8 sm:h-8 sm:w-8"
               title={muted ? 'Unmute paper acoustics' : 'Mute paper acoustics'}
               aria-label={muted ? 'Unmute paper acoustics' : 'Mute paper acoustics'}
             >
@@ -1016,7 +1226,7 @@ export const VellumApp: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleUpvoteActiveCommunity}
-                  className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                  className={`icon-press flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
                     communityProgress.upvotedIds.includes(activeCommunityItem.id)
                       ? 'border-[#e04231]/40 bg-[#e04231]/12 text-[#c23323]'
                       : 'border-[#3a2e1e]/18 bg-[#f7f3ea] text-[#3a342c] hover:border-[#e04231]/45'
@@ -1042,10 +1252,13 @@ export const VellumApp: React.FC = () => {
 
           <div className="grid w-full max-w-[740px] grid-cols-2 gap-3 sm:gap-7">
             <div className="flex flex-col items-center gap-1 sm:gap-1.5">
-              <div className="text-[10px] font-bold tracking-[0.16em] text-[#3a342c] uppercase sm:text-[11px]">
-                TARGET BOX
+              <div className="flex w-full max-w-[min(44vw,calc(100dvh-322px),336px)] flex-col items-center gap-1">
+                <div className="flex h-4 items-center text-[10px] font-bold tracking-[0.16em] text-[#3a342c] uppercase sm:text-[11px]">
+                  TARGET BOX
+                </div>
+                <div className="h-[2.5px] w-full rounded-full bg-[#3a2e1e]/10" aria-hidden="true" />
               </div>
-              <div className="w-full max-w-[min(44vw,calc(100dvh-318px),338px)]">
+              <div className="w-full max-w-[min(44vw,calc(100dvh-322px),336px)]">
                 <ShadowboxCanvas
                   sheets={currentLevel.targetSheets}
                   ariaLabel={`Target Shadowbox: ${currentLevel.stageName}`}
@@ -1054,26 +1267,54 @@ export const VellumApp: React.FC = () => {
             </div>
 
             <div className="flex flex-col items-center gap-1 sm:gap-1.5">
-              <div
-                className={`num-tabular text-[10px] font-bold tracking-[0.16em] uppercase transition-colors sm:text-[11px] ${
-                  solved ? 'text-[#148052]' : 'text-[#3a342c]'
-                }`}
-              >
-                {replayVisibleCount !== null
-                  ? `ASSEMBLING SHEET 0${replayVisibleCount}/0${sheets.length}`
-                  : solved
-                    ? 'STUDIO BOX · 100% EXACT'
-                    : `STUDIO BOX · ${diff.matchPercent}% MATCH`}
+              {/* Living Alignment Caption + Smooth Progress Hairline + Floating +Delta% Pulse */}
+              <div className="relative flex w-full max-w-[min(44vw,calc(100dvh-322px),336px)] flex-col items-center gap-1">
+                <div
+                  className={`num-tabular flex h-4 items-center gap-1.5 text-[10px] font-bold tracking-[0.16em] uppercase transition-colors sm:text-[11px] ${
+                    solved ? 'text-[#148052]' : 'text-[#3a342c]'
+                  }`}
+                >
+                  <span>
+                    {replayVisibleCount !== null
+                      ? `ASSEMBLING 0${replayVisibleCount}/0${sheets.length}`
+                      : view3D
+                        ? `3D LAYERS · ${diff.matchPercent}%`
+                        : solved
+                          ? 'STUDIO BOX · 100% EXACT'
+                          : `STUDIO BOX · ${diff.matchPercent}% MATCH`}
+                  </span>
+                  {matchDeltaPulse && !solved && (
+                    <span
+                      key={matchDeltaPulse.key}
+                      className="delta-badge-anim rounded-full bg-[#148052]/14 px-1.5 py-0.2 text-[9.5px] font-bold tracking-normal text-[#148052]"
+                    >
+                      +{matchDeltaPulse.delta}%
+                    </span>
+                  )}
+                </div>
+
+                {/* Living Hairline Progress Meter */}
+                <div className="h-[2.5px] w-full overflow-hidden rounded-full bg-[#3a2e1e]/12">
+                  <div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${diff.matchPercent}%`,
+                      backgroundColor: progressColor,
+                      transition: 'width 260ms cubic-bezier(0.23, 1, 0.32, 1), background-color 240ms ease',
+                    }}
+                  />
+                </div>
               </div>
-              <div className="w-full max-w-[min(44vw,calc(100dvh-318px),338px)]">
+
+              <div className="w-full max-w-[min(44vw,calc(100dvh-322px),336px)]">
                 <ShadowboxCanvas
                   sheets={displayedStudioSheets}
                   compareSheets={currentLevel.targetSheets}
                   showCompare={showCompare}
+                  view3D={view3D}
                   hoveredSheetId={hoveredSheetId}
-                  slidePulse={slidePulse}
-                  lastChangedSheetId={lastChangedSheetId}
-                  lastAnimKind={lastAnimKind}
+                  cumulativeAngles={cumulativeAngles}
+                  animatedSprings
                   solved={solved}
                   interactive
                   onClickSheet={handleRotateSheet}
@@ -1085,7 +1326,7 @@ export const VellumApp: React.FC = () => {
           </div>
         </main>
 
-        {/* 3. Bottom Framed "PAPER SHEETS · BACK → FRONT" Tray */}
+        {/* 3. Bottom Framed "PAPER SHEETS · BACK → FRONT" Direct-Manipulation Tray */}
         <footer className="relative mx-auto w-full max-w-[740px] shrink-0 pt-1.5 sm:pt-2">
           {solved ? (
             <div className="atelier-card flex flex-col items-center justify-between gap-2.5 rounded-2xl px-4 py-3 sm:flex-row sm:px-5">
@@ -1109,10 +1350,8 @@ export const VellumApp: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
+                    setView3D(false);
                     setReplayVisibleCount(1);
-                    setLastChangedSheetId(sheets[0]?.id ?? null);
-                    setLastAnimKind('reorder');
-                    setSlidePulse((p) => p + 1);
                     playVellumSlide(0.95);
                   }}
                   className="craft-btn flex items-center justify-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold"
@@ -1171,26 +1410,39 @@ export const VellumApp: React.FC = () => {
                   const isHighlighted = highlightedSheetId === sheet.id;
                   const isHoveredOnBox = hoveredSheetId === sheet.id;
                   const isSwapSelected = swapColorSourceId === sheet.id;
+                  const isDraggingThis =
+                    pointerDrag?.sheetId === sheet.id && pointerDrag.committed;
                   const fillHex = getPigmentHex(sheet.pigment, sheet.material);
+                  const visualDeg = cumulativeAngles[sheet.id] ?? sheet.rotation * 90;
 
                   return (
                     <div
                       key={sheet.id}
-                      draggable
-                      onMouseEnter={() => setHoveredSheetId(sheet.id)}
-                      onMouseLeave={() =>
-                        setHoveredSheetId((cur) => (cur === sheet.id ? null : cur))
-                      }
-                      onDragStart={() => setDragSheetIdx(idx)}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={() => {
-                        if (dragSheetIdx !== null && dragSheetIdx !== idx) {
-                          handleMoveSheet(dragSheetIdx, idx);
-                        }
-                        setDragSheetIdx(null);
+                      ref={(el) => {
+                        cardRefs.current[sheet.id] = el;
                       }}
-                      onDragEnd={() => setDragSheetIdx(null)}
-                      className={`group relative flex flex-col justify-between rounded-lg border p-1.5 shadow-[0_2px_6px_rgba(32,24,14,0.06)] transition-all select-none sm:p-2 ${
+                      onPointerDown={(e) => handleCardPointerDown(e, sheet.id)}
+                      onMouseEnter={() => {
+                        if (!pointerDrag) setHoveredSheetId(sheet.id);
+                      }}
+                      onMouseLeave={() => {
+                        if (!pointerDrag) {
+                          setHoveredSheetId((cur) => (cur === sheet.id ? null : cur));
+                        }
+                      }}
+                      style={
+                        isDraggingThis
+                          ? {
+                              transform: `translate3d(${pointerDrag.dx}px, ${pointerDrag.dy * 0.35 - 4}px, 0) scale(1.04)`,
+                              zIndex: 30,
+                            }
+                          : undefined
+                      }
+                      className={`group relative flex touch-none flex-col justify-between rounded-lg border p-1.5 select-none sm:p-2 ${
+                        isDraggingThis
+                          ? 'sheet-card-dragging cursor-grabbing'
+                          : 'sheet-card-spring cursor-grab shadow-[0_2px_6px_rgba(32,24,14,0.06)]'
+                      } ${
                         isCutout
                           ? 'border-[#62594e]/35 bg-[#d5cec2]'
                           : 'border-[#3a2e1e]/20 bg-[#f7f3ea]'
@@ -1212,9 +1464,10 @@ export const VellumApp: React.FC = () => {
                         <div className="flex items-center gap-0.5">
                           <button
                             type="button"
+                            data-no-drag="true"
                             onClick={() => handleMoveSheet(idx, idx - 1)}
                             disabled={idx === 0}
-                            className="flex h-5 w-4.5 items-center justify-center rounded text-[#2b2620] hover:bg-[#1e1b18]/10 disabled:opacity-25 sm:h-5.5 sm:w-5"
+                            className="icon-press flex h-5 w-4.5 items-center justify-center rounded text-[#2b2620] hover:bg-[#1e1b18]/10 disabled:opacity-25 sm:h-5.5 sm:w-5"
                             title="Move deeper (behind)"
                             aria-label={`Move sheet ${idx + 1} back`}
                           >
@@ -1223,9 +1476,10 @@ export const VellumApp: React.FC = () => {
 
                           <button
                             type="button"
+                            data-no-drag="true"
                             onClick={() => handleMoveSheet(idx, idx + 1)}
                             disabled={idx === sheets.length - 1}
-                            className="flex h-5 w-4.5 items-center justify-center rounded text-[#2b2620] hover:bg-[#1e1b18]/10 disabled:opacity-25 sm:h-5.5 sm:w-5"
+                            className="icon-press flex h-5 w-4.5 items-center justify-center rounded text-[#2b2620] hover:bg-[#1e1b18]/10 disabled:opacity-25 sm:h-5.5 sm:w-5"
                             title="Move closer (in front)"
                             aria-label={`Move sheet ${idx + 1} forward`}
                           >
@@ -1234,36 +1488,39 @@ export const VellumApp: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Middle Row: Colored Cut-Paper Silhouette + Vertical Micro-Toolbar */}
+                      {/* Middle Row: Spring-Animated Colored Cut-Paper Thumbnail + Right-Edge Vertical Micro-Toolbar */}
                       <div className="my-0.5 flex items-center justify-between gap-1 sm:my-1">
                         <button
                           type="button"
-                          onClick={() => handleRotateSheet(sheet.id)}
-                          className="mx-auto flex h-10 w-10 items-center justify-center rounded-md transition-transform active:scale-95 sm:h-15 sm:w-15"
-                          title={`Tap to rotate ${SHAPE_LABELS[sheet.shape]} (${sheet.rotation * 90}°)`}
+                          onClick={() => {
+                            if (justDraggedRef.current) return;
+                            handleRotateSheet(sheet.id);
+                          }}
+                          className="icon-press mx-auto flex h-10 w-10 items-center justify-center rounded-md sm:h-15 sm:w-15"
+                          title={`Tap to rotate ${SHAPE_LABELS[sheet.shape]} (${sheet.rotation * 90}°) · Drag card left/right to reorder`}
                         >
-                          <svg
-                            viewBox="0 0 240 240"
-                            className="h-full w-full overflow-visible drop-shadow-[1px_2px_2px_rgba(30,22,12,0.22)]"
+                          <div
+                            className="sheet-thumb-spring h-full w-full"
+                            style={{
+                              transform: `perspective(360px) rotate(${visualDeg}deg) rotateY(${
+                                sheet.flipped ? 180 : 0
+                              }deg)`,
+                            }}
                           >
-                            {sheet.inverted ? (
-                              <path
-                                d={`${INVERT_FRAME_SVG} ${getCutoutSvgPath(sheet.shape)}`}
-                                fillRule="evenodd"
-                                fill={isCutout ? '#F7F3EA' : fillHex}
-                                fillOpacity={sheet.material === 'vellum' ? 0.84 : 1}
-                                stroke={isCutout ? 'rgba(64,52,36,0.32)' : 'rgba(30,22,12,0.12)'}
-                                strokeWidth={3}
-                                transform={`translate(120 120) rotate(${sheet.rotation * 90}) scale(${
-                                  sheet.flipped ? -1 : 1
-                                } 1) translate(-120 -120)`}
-                              />
-                            ) : (
-                              <g
-                                transform={`translate(120 120) rotate(${sheet.rotation * 90}) scale(${
-                                  sheet.flipped ? -1 : 1
-                                } 1) translate(-120 -120)`}
-                              >
+                            <svg
+                              viewBox="0 0 240 240"
+                              className="h-full w-full overflow-visible drop-shadow-[1px_2px_2px_rgba(30,22,12,0.22)]"
+                            >
+                              {sheet.inverted ? (
+                                <path
+                                  d={`${INVERT_FRAME_SVG} ${getCutoutSvgPath(sheet.shape)}`}
+                                  fillRule="evenodd"
+                                  fill={isCutout ? '#F7F3EA' : fillHex}
+                                  fillOpacity={sheet.material === 'vellum' ? 0.84 : 1}
+                                  stroke={isCutout ? 'rgba(64,52,36,0.32)' : 'rgba(30,22,12,0.12)'}
+                                  strokeWidth={3}
+                                />
+                              ) : (
                                 <path
                                   d={getCutoutSvgPath(sheet.shape)}
                                   fill={isCutout ? '#F7F3EA' : fillHex}
@@ -1271,16 +1528,17 @@ export const VellumApp: React.FC = () => {
                                   stroke={isCutout ? 'rgba(64,52,36,0.34)' : 'rgba(30,22,12,0.10)'}
                                   strokeWidth={3}
                                 />
-                              </g>
-                            )}
-                          </svg>
+                              )}
+                            </svg>
+                          </div>
                         </button>
 
                         <div className="flex shrink-0 flex-col items-center gap-0.5">
                           <button
                             type="button"
+                            data-no-drag="true"
                             onClick={() => handleRotateSheet(sheet.id)}
-                            className="flex h-5 w-5 items-center justify-center rounded text-[#1e1b18] hover:bg-[#1e1b18]/12 sm:h-5.5 sm:w-5.5"
+                            className="icon-press flex h-5 w-5 items-center justify-center rounded text-[#1e1b18] hover:bg-[#1e1b18]/12 sm:h-5.5 sm:w-5.5"
                             title={`Rotate ${SHAPE_LABELS[sheet.shape]} 90°`}
                             aria-label={`Rotate ${SHAPE_LABELS[sheet.shape]} 90 degrees`}
                           >
@@ -1290,8 +1548,9 @@ export const VellumApp: React.FC = () => {
                           {currentLevel.allowFlip && (
                             <button
                               type="button"
+                              data-no-drag="true"
                               onClick={() => handleFlipSheet(sheet.id)}
-                              className={`flex h-5 w-5 items-center justify-center rounded sm:h-5.5 sm:w-5.5 ${
+                              className={`icon-press flex h-5 w-5 items-center justify-center rounded sm:h-5.5 sm:w-5.5 ${
                                 sheet.flipped
                                   ? 'bg-[#5e2e87] text-[#f6f1e6]'
                                   : 'text-[#1e1b18] hover:bg-[#1e1b18]/12'
@@ -1306,8 +1565,9 @@ export const VellumApp: React.FC = () => {
                           {currentLevel.allowInvert && (
                             <button
                               type="button"
+                              data-no-drag="true"
                               onClick={() => handleInvertSheet(sheet.id)}
-                              className={`flex h-5 w-5 items-center justify-center rounded sm:h-5.5 sm:w-5.5 ${
+                              className={`icon-press flex h-5 w-5 items-center justify-center rounded sm:h-5.5 sm:w-5.5 ${
                                 sheet.inverted
                                   ? 'bg-[#1e1b18] text-[#f6f1e6]'
                                   : 'text-[#1e1b18] hover:bg-[#1e1b18]/12'
@@ -1321,17 +1581,19 @@ export const VellumApp: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Bottom Material & Pigment Pill with Clear Optical Icon Cue */}
+                      {/* Bottom Material & Pigment Pill */}
                       <button
                         type="button"
+                        data-no-drag={currentLevel.allowColorSwap ? 'true' : undefined}
                         onClick={() => {
+                          if (justDraggedRef.current) return;
                           if (currentLevel.allowColorSwap) {
                             handleColorSwapTap(sheet.id);
                           } else {
                             handleRotateSheet(sheet.id);
                           }
                         }}
-                        className={`flex w-full items-center justify-center gap-1 rounded-full border px-1 py-0.5 text-[9px] font-semibold tracking-tight transition-colors sm:text-[10px] ${
+                        className={`icon-press flex w-full items-center justify-center gap-1 rounded-full border px-1 py-0.5 text-[9px] font-semibold tracking-tight sm:text-[10px] ${
                           currentLevel.allowColorSwap
                             ? isSwapSelected
                               ? 'border-[#e04231] bg-[#e04231] text-[#fffaf2]'
@@ -1369,12 +1631,11 @@ export const VellumApp: React.FC = () => {
                 })}
               </div>
 
-              {/* Bottom Studio Controls Strip + Zero-Friction 3-Second Onboarding Tip */}
               <div className="mt-2 flex items-center justify-between gap-2 px-0.5 text-[11px] text-[#6e665b]">
                 <span className="truncate">
                   {showOnboardingTip
-                    ? 'Vellum blends colors · Card covers & casts shadow · Click directly on Studio Box or cards to turn!'
-                    : 'Click directly on Studio Box to turn top sheet · Drag cards or ‹ › to change depth'}
+                    ? 'Vellum blends · Card covers · Drag any card smoothly left/right to weave depth, or click Studio Box to turn!'
+                    : 'Drag cards smoothly left/right to reorder live · Click Studio Box to turn top sheet'}
                 </span>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
@@ -1402,7 +1663,7 @@ export const VellumApp: React.FC = () => {
         </footer>
       </div>
 
-      {/* Exhibition Catalog Modal (Daily 6 + Community Exhibition + 18 Studio Works + Compose CTA) */}
+      {/* Exhibition Catalog Modal */}
       {showGallery && (
         <div
           className="fixed inset-0 z-40 flex items-center justify-center bg-[#181511]/45 p-3 backdrop-blur-[2px]"
@@ -1447,7 +1708,6 @@ export const VellumApp: React.FC = () => {
               </button>
             </div>
 
-            {/* Community Exhibition (Redditors' Playable Creations!) */}
             <div className="mt-4">
               <div className="mb-2 flex items-center justify-between border-b border-[#3a2e1e]/12 pb-1 text-xs font-bold tracking-wider text-[#5a5349] uppercase">
                 <span>Community Exhibition ({communityList.length})</span>
@@ -1490,7 +1750,6 @@ export const VellumApp: React.FC = () => {
               </div>
             </div>
 
-            {/* Today's 6 Daily Shadowboxes */}
             <div className="mt-4">
               <div className="mb-2 flex items-center justify-between border-b border-[#3a2e1e]/12 pb-1 text-xs font-bold tracking-wider text-[#5a5349] uppercase">
                 <span>Daily #{String(dayNumber).padStart(3, '0')} Suite</span>
@@ -1529,7 +1788,6 @@ export const VellumApp: React.FC = () => {
               </div>
             </div>
 
-            {/* 18 Curated Studio Series */}
             {STUDIO_CHAPTERS.map((chap) => (
               <div key={chap.label} className="mt-4">
                 <div className="mb-2 flex items-center justify-between border-b border-[#3a2e1e]/12 pb-1 text-xs font-bold tracking-wider text-[#5a5349] uppercase">
@@ -1576,14 +1834,12 @@ export const VellumApp: React.FC = () => {
         </div>
       )}
 
-      {/* 15-Second Reddit Atelier Creator Modal */}
       <ComposerModal
         open={showComposer}
         onPublish={handlePublishCommunity}
         onClose={() => setShowComposer(false)}
       />
 
-      {/* Folio Report Modal */}
       <FolioModal
         open={showReport}
         mode={playMode}

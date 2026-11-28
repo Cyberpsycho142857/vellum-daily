@@ -1,6 +1,6 @@
 /**
  * Procedural Web Audio synthesizer for VELLUM paper-craft shadowbox acoustics.
- * Crisp translucent vellum rustles, matte cardstock flips, wooden shadowbox slots, and warm gallery chimes.
+ * Crisp translucent vellum rustles, matte cardstock turns, ascending harmony cues, and gallery chords.
  */
 
 let audioCtx: AudioContext | null = null;
@@ -33,12 +33,11 @@ export function isSoundMuted(): boolean {
   return muted;
 }
 
-/** Crisp translucent vellum sheet slide rustle inside the ash-wood shadowbox rail. */
 export function playVellumSlide(pitchFactor = 1): void {
   const ctx = getCtx();
   if (!ctx) return;
   const now = ctx.currentTime;
-  const dur = 0.14;
+  const dur = 0.12;
 
   const bufferSize = Math.floor(ctx.sampleRate * dur);
   const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
@@ -46,8 +45,8 @@ export function playVellumSlide(pitchFactor = 1): void {
   let last = 0;
   for (let i = 0; i < bufferSize; i++) {
     const white = Math.random() * 2 - 1;
-    last = (last + 0.14 * white) / 1.14;
-    data[i] = last * 2.8;
+    last = (last + 0.15 * white) / 1.15;
+    data[i] = last * 2.5;
   }
 
   const noise = ctx.createBufferSource();
@@ -55,13 +54,13 @@ export function playVellumSlide(pitchFactor = 1): void {
 
   const filter = ctx.createBiquadFilter();
   filter.type = 'bandpass';
-  filter.frequency.setValueAtTime(980 * pitchFactor, now);
-  filter.frequency.exponentialRampToValueAtTime(2200 * pitchFactor, now + dur * 0.7);
-  filter.Q.setValueAtTime(2.1, now);
+  filter.frequency.setValueAtTime(1040 * pitchFactor, now);
+  filter.frequency.exponentialRampToValueAtTime(2250 * pitchFactor, now + dur * 0.72);
+  filter.Q.setValueAtTime(2.0, now);
 
   const gain = ctx.createGain();
   gain.gain.setValueAtTime(0.001, now);
-  gain.gain.linearRampToValueAtTime(0.048, now + 0.02);
+  gain.gain.linearRampToValueAtTime(0.042, now + 0.018);
   gain.gain.exponentialRampToValueAtTime(0.0008, now + dur);
 
   noise.connect(filter);
@@ -71,7 +70,6 @@ export function playVellumSlide(pitchFactor = 1): void {
   noise.stop(now + dur + 0.01);
 }
 
-/** Tactile matte cardstock rotation / mirror flip snap. */
 export function playSheetTurn(pitch = 560): void {
   const ctx = getCtx();
   if (!ctx) return;
@@ -81,20 +79,19 @@ export function playSheetTurn(pitch = 560): void {
   const gain = ctx.createGain();
   osc.type = 'triangle';
   osc.frequency.setValueAtTime(pitch, now);
-  osc.frequency.exponentialRampToValueAtTime(200, now + 0.038);
+  osc.frequency.exponentialRampToValueAtTime(210, now + 0.036);
 
-  gain.gain.setValueAtTime(0.055, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.044);
+  gain.gain.setValueAtTime(0.05, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
 
   osc.connect(gain);
   gain.connect(ctx.destination);
   osc.start(now);
-  osc.stop(now + 0.05);
+  osc.stop(now + 0.048);
 
   playVellumSlide(0.95);
 }
 
-/** Soft wooden rail click when sliding a sheet forward/backward in depth order. */
 export function playDepthReorder(): void {
   const ctx = getCtx();
   if (!ctx) return;
@@ -103,27 +100,53 @@ export function playDepthReorder(): void {
   const osc = ctx.createOscillator();
   const gain = ctx.createGain();
   osc.type = 'sine';
-  osc.frequency.setValueAtTime(250, now);
-  osc.frequency.exponentialRampToValueAtTime(390, now + 0.05);
+  osc.frequency.setValueAtTime(260, now);
+  osc.frequency.exponentialRampToValueAtTime(410, now + 0.048);
 
-  gain.gain.setValueAtTime(0.06, now);
-  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+  gain.gain.setValueAtTime(0.052, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.056);
 
   osc.connect(gain);
   gain.connect(ctx.destination);
   osc.start(now);
-  osc.stop(now + 0.065);
+  osc.stop(now + 0.06);
 
-  playVellumSlide(1.1);
+  playVellumSlide(1.12);
 }
 
-/** Warm acoustic marimba & glass resonance when a shadowbox locks at 100% Exact Match! */
+/**
+ * Subtle warm ascending marimba ping when a move increases alignment toward Target Box!
+ * Fires on the same frame as the visual match-percent rise (Apple Design §13 Harmony).
+ */
+export function playMatchHarmonic(matchPercent: number, delta: number): void {
+  if (delta < 3) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const scale = [392.0, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0]; // G4..A5 warm pentatonic
+  const idx = Math.min(scale.length - 1, Math.max(0, Math.floor(((matchPercent - 35) / 65) * scale.length)));
+  const freq = scale[idx] ?? 587.33;
+
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, now);
+
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.linearRampToValueAtTime(Math.min(0.045, 0.02 + delta * 0.0015), now + 0.012);
+  gain.gain.exponentialRampToValueAtTime(0.0007, now + 0.24);
+
+  osc.connect(gain);
+  gain.connect(ctx.destination);
+  osc.start(now);
+  osc.stop(now + 0.26);
+}
+
 export function playShadowboxComplete(): void {
   const ctx = getCtx();
   if (!ctx) return;
   const now = ctx.currentTime;
 
-  // Soft ash-wood lid settle
   const thump = ctx.createOscillator();
   const thumpGain = ctx.createGain();
   thump.type = 'sine';
@@ -136,7 +159,6 @@ export function playShadowboxComplete(): void {
   thump.start(now);
   thump.stop(now + 0.15);
 
-  // Warm D-major9 luminous gallery chord
   const notes = [293.66, 369.99, 440.0, 554.37, 659.25];
   notes.forEach((freq, idx) => {
     const osc = ctx.createOscillator();
