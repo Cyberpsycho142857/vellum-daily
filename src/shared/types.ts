@@ -44,6 +44,10 @@ export type RotationSteps = 0 | 1 | 2 | 3;
 export type PaperSheet = {
   id: string;
   shape: CutoutShapeId;
+  /** Optional bespoke illustrated paper-cut layer id (used by curated figurative-abstract works) */
+  customLayerId?: string | undefined;
+  /** Optional semantic display name for the plate (e.g. "Fox Coat", "Torii Gate", "Monstera Slits") */
+  layerLabel?: string | undefined;
   pigment: PigmentBit; // 0 when material === 'cutout'
   material: PaperMaterial;
   rotation: RotationSteps;

@@ -23,11 +23,11 @@ import {
 } from '../../shared/vellumEngine.ts';
 import { DAILY_STAGE_COUNT, STUDIO_SERIES_COUNT, type PaperSheet } from '../../shared/types.ts';
 
-const LS_STATS_KEY = 'vellum:v2:stats';
-const LS_PROG_PREFIX = 'vellum:v2:prog:';
-const LS_STUDIO_KEY = 'vellum:v2:studio18';
-const LS_COMMUNITY_PUZZLES_KEY = 'vellum:v2:communityPuzzles';
-const LS_COMMUNITY_PROG_KEY = 'vellum:v2:communityProg';
+const LS_STATS_KEY = 'vellum:v3:stats';
+const LS_PROG_PREFIX = 'vellum:v3:prog:';
+const LS_STUDIO_KEY = 'vellum:v3:studio18';
+const LS_COMMUNITY_PUZZLES_KEY = 'vellum:v3:communityPuzzles';
+const LS_COMMUNITY_PROG_KEY = 'vellum:v3:communityProg';
 
 function readJson<T>(key: string, fallback: T): T {
   try {

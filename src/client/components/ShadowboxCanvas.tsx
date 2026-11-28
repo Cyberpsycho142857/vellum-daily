@@ -1,8 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import {
   compositeShadowboxGrid,
-  getCutoutSvgPath,
   getPigmentHex,
+  getSheetSvgPath,
   hitTestTopSheetAt,
   INVERT_FRAME_SVG,
   VELLUM_PALETTE,
@@ -193,7 +193,7 @@ function buildSheetPathWithPose(
   const uScale = 1 + liftAmount * 0.032;
   const liftY = -liftAmount * 5.5;
 
-  const rawPath = getCachedRawPath(getCutoutSvgPath(sheet.shape));
+  const rawPath = getCachedRawPath(getSheetSvgPath(sheet));
   const m = new DOMMatrix()
     .translate(dim * 0.5, dim * 0.5 + liftY)
     .rotate(angleDeg)
@@ -304,37 +304,30 @@ function renderShadowboxToTarget(
     shadowCtx.restore();
     baseCtx.drawImage(shadow, 0, 0);
 
-    // Subtle cut-paper edge highlight
+    // True exterior-only cut-paper edge highlight (destination-out masks away ALL internal multi-primitive seams!)
     const rimStroke =
       sheet.material === 'cutout'
         ? 'rgba(72, 58, 40, 0.24)'
         : sheet.material === 'card'
-          ? 'rgba(255, 253, 248, 0.36)'
-          : 'rgba(255, 253, 248, 0.28)';
-    const rimWidth = (sheet.material === 'cutout' ? 1.5 : 1.2) * scaleRatio;
+          ? 'rgba(255, 253, 248, 0.34)'
+          : 'rgba(255, 253, 248, 0.26)';
+    const rimWidth = (sheet.material === 'cutout' ? 2.6 : 2.1) * scaleRatio;
 
-    if (i < builtPaths.length - 1) {
-      shadowCtx.clearRect(0, 0, dim, dim);
-      shadowCtx.save();
-      shadowCtx.strokeStyle = rimStroke;
-      shadowCtx.lineWidth = rimWidth;
-      shadowCtx.stroke(path);
-      shadowCtx.globalCompositeOperation = 'destination-out';
-      for (let j = i + 1; j < builtPaths.length; j++) {
-        const upper = builtPaths[j]!;
-        if (upper.sheet.material !== 'vellum') {
-          shadowCtx.fill(upper.path, upper.fillRule);
-        }
+    shadowCtx.clearRect(0, 0, dim, dim);
+    shadowCtx.save();
+    shadowCtx.strokeStyle = rimStroke;
+    shadowCtx.lineWidth = rimWidth;
+    shadowCtx.stroke(path);
+    shadowCtx.globalCompositeOperation = 'destination-out';
+    shadowCtx.fill(path, fillRule);
+    for (let j = i + 1; j < builtPaths.length; j++) {
+      const upper = builtPaths[j]!;
+      if (upper.sheet.material !== 'vellum') {
+        shadowCtx.fill(upper.path, upper.fillRule);
       }
-      shadowCtx.restore();
-      baseCtx.drawImage(shadow, 0, 0);
-    } else {
-      baseCtx.save();
-      baseCtx.strokeStyle = rimStroke;
-      baseCtx.lineWidth = rimWidth;
-      baseCtx.stroke(path);
-      baseCtx.restore();
     }
+    shadowCtx.restore();
+    baseCtx.drawImage(shadow, 0, 0);
   }
 
   targetCtx.clearRect(0, 0, targetDim, targetDim);
@@ -663,10 +656,10 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
             style={{ perspective: '920px' }}
           >
             <div
-              className="relative h-[74%] w-[74%]"
+              className="relative h-[68%] w-[68%]"
               style={{
                 transformStyle: 'preserve-3d',
-                transform: 'rotateX(52deg) rotateZ(-28deg) translateY(8%)',
+                transform: 'rotateX(52deg) rotateZ(-28deg) translateY(15%)',
                 transition: 'transform 360ms cubic-bezier(0.23, 1, 0.32, 1)',
               }}
             >
@@ -680,7 +673,7 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
                 const hex = getPigmentHex(sheet.pigment, sheet.material);
                 const angle = cumulativeAngles?.[sheet.id] ?? sheet.rotation * 90;
                 const isHovered = hoveredSheetId === sheet.id;
-                const zOffset = idx * 24 + (isHovered ? 12 : 0);
+                const zOffset = idx * 19 + (isHovered ? 10 : 0);
 
                 return (
                   <button
@@ -713,7 +706,7 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
                       >
                         {sheet.inverted ? (
                           <path
-                            d={`${INVERT_FRAME_SVG} ${getCutoutSvgPath(sheet.shape)}`}
+                            d={`${INVERT_FRAME_SVG} ${getSheetSvgPath(sheet)}`}
                             fillRule="evenodd"
                             fill={isCutout ? '#F6F1E6' : hex}
                             fillOpacity={sheet.material === 'vellum' ? 0.68 : 0.98}
@@ -722,7 +715,7 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
                           />
                         ) : (
                           <path
-                            d={getCutoutSvgPath(sheet.shape)}
+                            d={getSheetSvgPath(sheet)}
                             fill={isCutout ? '#F6F1E6' : hex}
                             fillOpacity={sheet.material === 'vellum' ? 0.68 : 0.98}
                             stroke={isCutout ? 'rgba(64,52,36,0.35)' : 'rgba(255,253,248,0.4)'}

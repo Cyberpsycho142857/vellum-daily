@@ -16,6 +16,7 @@ import {
   decodeShadowboxCode,
   encodeShadowboxCode,
   isShapeStrictlyChiral,
+  isSheetStrictlyChiral,
   validateCustomShadowbox,
 } from './vellumEngine.ts';
 import { DAILY_STAGE_COUNT, STUDIO_SERIES_COUNT, type ShadowboxLevel } from './types.ts';
@@ -41,7 +42,7 @@ function verifySingleLevel(level: ShadowboxLevel): void {
   // 4. Genuine chiral requirement on Flip stages (at least one strictly chiral sheet is flipped & non-redundant)
   if (level.allowFlip) {
     const flippedChiral = level.targetSheets.filter(
-      (s) => s.flipped && isShapeStrictlyChiral(s.shape)
+      (s) => s.flipped && isSheetStrictlyChiral(s)
     );
     assert.ok(
       flippedChiral.length >= 1,
@@ -53,7 +54,7 @@ function verifySingleLevel(level: ShadowboxLevel): void {
     const flipDiff = compareShadowboxGrids(targetGrid, compositeShadowboxGrid(unflippedAny));
     assert.ok(
       flipDiff.mismatchedCells >= 30,
-      `${level.id} flipped sheet ${flippedChiral[0]!.shape} barely affects visual (${flipDiff.mismatchedCells})`
+      `${level.id} flipped sheet ${flippedChiral[0]!.layerLabel ?? flippedChiral[0]!.shape} barely affects visual (${flipDiff.mismatchedCells})`
     );
   }
 

@@ -1,3 +1,4 @@
+import { getBespokeLayer, samplePrimsUnit } from './artGeometry.ts';
 import {
   VERIFY_GRID_SIZE,
   type CompositeSwatchCode,
@@ -346,6 +347,25 @@ export function sampleCutoutUnit(shape: CutoutShapeId, u: number, v: number): bo
   }
 }
 
+export function getSheetSvgPath(sheet: Pick<PaperSheet, 'shape' | 'customLayerId'>): string {
+  if (sheet.customLayerId) {
+    const entry = getBespokeLayer(sheet.customLayerId);
+    if (entry) return entry.svg;
+  }
+  return getCutoutSvgPath(sheet.shape);
+}
+
+export function getSheetDisplayName(
+  sheet: Pick<PaperSheet, 'shape' | 'customLayerId' | 'layerLabel'>
+): string {
+  if (sheet.layerLabel) return sheet.layerLabel;
+  if (sheet.customLayerId) {
+    const entry = getBespokeLayer(sheet.customLayerId);
+    if (entry) return entry.def.label;
+  }
+  return SHAPE_LABELS[sheet.shape];
+}
+
 export function sampleTransformedSheet(sheet: PaperSheet, u: number, v: number): boolean {
   const dx = u - 0.5;
   const dy = v - 0.5;
@@ -365,7 +385,15 @@ export function sampleTransformedSheet(sheet: PaperSheet, u: number, v: number):
     fy = dx;
   }
   const sx = sheet.flipped ? -fx : fx;
-  const insideShape = sampleCutoutUnit(sheet.shape, sx + 0.5, fy + 0.5);
+  const lu = sx + 0.5;
+  const lv = fy + 0.5;
+  let insideShape: boolean;
+  if (sheet.customLayerId) {
+    const entry = getBespokeLayer(sheet.customLayerId);
+    insideShape = entry ? samplePrimsUnit(entry.def.prims, lu, lv) : sampleCutoutUnit(sheet.shape, lu, lv);
+  } else {
+    insideShape = sampleCutoutUnit(sheet.shape, lu, lv);
+  }
   if (!sheet.inverted) return insideShape;
 
   // Inverted window mat covers the inner shadowbox cavity [0.06, 0.94] EXCEPT inside the cutout shape!
@@ -646,8 +674,10 @@ export function decodeShadowboxCode(code: string): PaperSheet[] | null {
  * Verify whether two states of a single sheet produce identical silhouettes (avoids redundant flip hints!).
  */
 function sheetsVisuallyIdentical(a: PaperSheet, b: PaperSheet): boolean {
-  if (a.shape !== b.shape || a.inverted !== b.inverted) return false;
-  const n = 24;
+  if (a.shape !== b.shape || a.customLayerId !== b.customLayerId || a.inverted !== b.inverted) {
+    return false;
+  }
+  const n = 28;
   for (let r = 0; r < n; r++) {
     const v = (r + 0.5) / n;
     for (let c = 0; c < n; c++) {
@@ -661,12 +691,13 @@ function sheetsVisuallyIdentical(a: PaperSheet, b: PaperSheet): boolean {
 }
 
 /**
- * Check if a cutout shape is genuinely chiral (no 90° rotation of unflipped matches flipped=true).
+ * Check if a cutout shape OR bespoke sheet layer is genuinely chiral (no 90° rotation of unflipped matches flipped=true).
  */
-export function isShapeStrictlyChiral(shape: CutoutShapeId): boolean {
+export function isSheetStrictlyChiral(sheet: Pick<PaperSheet, 'shape' | 'customLayerId'>): boolean {
   const flippedRef: PaperSheet = {
     id: 'ref',
-    shape,
+    shape: sheet.shape,
+    customLayerId: sheet.customLayerId,
     pigment: 1,
     material: 'card',
     rotation: 0,
@@ -680,6 +711,10 @@ export function isShapeStrictlyChiral(shape: CutoutShapeId): boolean {
     }
   }
   return true;
+}
+
+export function isShapeStrictlyChiral(shape: CutoutShapeId): boolean {
+  return isSheetStrictlyChiral({ shape });
 }
 
 export type HintSuggestion = {
@@ -707,7 +742,7 @@ export function computeSingleHint(
       return {
         sheetId: cur.id,
         action: 'color',
-        message: `Assign ${getMaterialLabel(t.pigment, t.material)} to ${SHAPE_LABELS[cur.shape]}`,
+        message: `Assign ${getMaterialLabel(t.pigment, t.material)} to ${getSheetDisplayName(cur)}`,
         targetRotation: t.rotation,
         targetFlipped: t.flipped,
         targetInverted: t.inverted,
@@ -728,8 +763,8 @@ export function computeSingleHint(
         sheetId: cur.id,
         action: 'invert',
         message: t.inverted
-          ? `Invert ${SHAPE_LABELS[cur.shape]} into a Window Frame (◩)`
-          : `Switch ${SHAPE_LABELS[cur.shape]} back to a Solid Cutout (◩)`,
+          ? `Invert ${getSheetDisplayName(cur)} into a Window Frame (◩)`
+          : `Switch ${getSheetDisplayName(cur)} back to a Solid Cutout (◩)`,
         targetRotation: t.rotation,
         targetFlipped: t.flipped,
         targetInverted: t.inverted,
@@ -760,7 +795,7 @@ export function computeSingleHint(
         return {
           sheetId: cur.id,
           action: 'rotate',
-          message: `Rotate ${SHAPE_LABELS[cur.shape]} to ${canJustRotate * 90}°`,
+          message: `Rotate ${getSheetDisplayName(cur)} to ${canJustRotate * 90}°`,
           targetRotation: canJustRotate,
           targetFlipped: cur.flipped,
           targetInverted: t.inverted,
@@ -772,7 +807,7 @@ export function computeSingleHint(
       return {
         sheetId: cur.id,
         action: 'flip',
-        message: `Flip ${SHAPE_LABELS[cur.shape]} horizontally (⇄)`,
+        message: `Flip ${getSheetDisplayName(cur)} horizontally (⇄)`,
         targetRotation: t.rotation,
         targetFlipped: t.flipped,
         targetInverted: t.inverted,
@@ -786,7 +821,7 @@ export function computeSingleHint(
       return {
         sheetId: cur.id,
         action: 'rotate',
-        message: `Rotate ${SHAPE_LABELS[cur.shape]} to ${t.rotation * 90}°`,
+        message: `Rotate ${getSheetDisplayName(cur)} to ${t.rotation * 90}°`,
         targetRotation: t.rotation,
         targetFlipped: t.flipped,
         targetInverted: t.inverted,
@@ -805,7 +840,7 @@ export function computeSingleHint(
       return {
         sheetId: t.id,
         action: 'reorder',
-        message: `Move ${SHAPE_LABELS[t.shape]} to Sheet 0${tIdx + 1}`,
+        message: `Move ${getSheetDisplayName(t)} to Sheet 0${tIdx + 1}`,
         targetRotation: t.rotation,
         targetFlipped: t.flipped,
         targetInverted: t.inverted,

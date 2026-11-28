@@ -72,8 +72,8 @@ export const VellumSplash: React.FC = () => {
             VELLUM
           </h1>
           <p className="mt-2 max-w-xs text-xs leading-relaxed text-[#645c52] sm:text-sm">
-            Assemble translucent colored vellum, opaque gouache cardstock, and die-cut window mats
-            to reconstruct 48 curated Bauhaus &amp; Matisse abstract works.
+            Layer translucent colored vellum, opaque gouache cardstock, and die-cut window mats to
+            assemble 30 illustrated paper-cut artworks — from Red Foxes to Kyoto Torii Gates.
           </p>
 
           <div className="num-tabular mt-3 flex items-center gap-2.5 text-xs font-semibold text-[#564f45]">

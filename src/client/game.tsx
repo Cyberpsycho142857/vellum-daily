@@ -44,13 +44,13 @@ import {
   compositeShadowboxGrid,
   computeSingleHint,
   decodeShadowboxCode,
-  getCutoutSvgPath,
   getMaterialLabel,
   getPigmentHex,
+  getSheetDisplayName,
+  getSheetSvgPath,
   INVERT_FRAME_SVG,
-  isShapeStrictlyChiral,
+  isSheetStrictlyChiral,
   scrambleCustomShadowbox,
-  SHAPE_LABELS,
   validateCustomShadowbox,
 } from '../shared/vellumEngine.ts';
 import {
@@ -100,7 +100,7 @@ function initCumulativeAngles(list: readonly PaperSheet[]): Record<string, numbe
 }
 
 const STUDIO_CHAPTERS = [
-  { label: 'I · Landscapes', start: 0, count: 6 },
+  { label: 'I · Nature & Travel', start: 0, count: 6 },
   { label: 'II · Apertures', start: 6, count: 6 },
   { label: 'III · Masterworks', start: 12, count: 6 },
 ] as const;
@@ -1512,9 +1512,16 @@ export const VellumApp: React.FC = () => {
                       }`}
                     >
                       <div className="flex items-center justify-between gap-0.5">
-                        <span className="num-tabular text-[10px] font-bold text-[#2b2620] sm:text-xs">
-                          0{idx + 1}
-                        </span>
+                        <div className="flex min-w-0 items-baseline gap-1">
+                          <span className="num-tabular shrink-0 text-[10px] font-bold text-[#2b2620] sm:text-xs">
+                            0{idx + 1}
+                          </span>
+                          {sheet.layerLabel && (
+                            <span className="hidden truncate text-[9.5px] font-medium text-[#6c6459] sm:inline">
+                              {sheet.layerLabel}
+                            </span>
+                          )}
+                        </div>
 
                         <div className="flex items-center gap-0.5">
                           <button
@@ -1552,7 +1559,7 @@ export const VellumApp: React.FC = () => {
                             handleRotateSheet(sheet.id);
                           }}
                           className="icon-press mx-auto flex h-10 w-10 items-center justify-center rounded-md sm:h-15 sm:w-15"
-                          title={`Tap to rotate ${SHAPE_LABELS[sheet.shape]} (${sheet.rotation * 90}°) · Drag card left/right to reorder`}
+                          title={`Tap to rotate ${getSheetDisplayName(sheet)} (${sheet.rotation * 90}°) · Drag card left/right to reorder`}
                         >
                           <div
                             className="sheet-thumb-spring h-full w-full"
@@ -1568,7 +1575,7 @@ export const VellumApp: React.FC = () => {
                             >
                               {sheet.inverted ? (
                                 <path
-                                  d={`${INVERT_FRAME_SVG} ${getCutoutSvgPath(sheet.shape)}`}
+                                  d={`${INVERT_FRAME_SVG} ${getSheetSvgPath(sheet)}`}
                                   fillRule="evenodd"
                                   fill={isCutout ? '#F7F3EA' : fillHex}
                                   fillOpacity={sheet.material === 'vellum' ? 0.84 : 1}
@@ -1577,7 +1584,7 @@ export const VellumApp: React.FC = () => {
                                 />
                               ) : (
                                 <path
-                                  d={getCutoutSvgPath(sheet.shape)}
+                                  d={getSheetSvgPath(sheet)}
                                   fill={isCutout ? '#F7F3EA' : fillHex}
                                   fillOpacity={sheet.material === 'vellum' ? 0.84 : 1}
                                   stroke={isCutout ? 'rgba(64,52,36,0.34)' : 'rgba(30,22,12,0.10)'}
@@ -1594,13 +1601,13 @@ export const VellumApp: React.FC = () => {
                             data-no-drag="true"
                             onClick={() => handleRotateSheet(sheet.id)}
                             className="icon-press flex h-5 w-5 items-center justify-center rounded text-[#1e1b18] hover:bg-[#1e1b18]/12 sm:h-5.5 sm:w-5.5"
-                            title={`Rotate ${SHAPE_LABELS[sheet.shape]} 90°`}
-                            aria-label={`Rotate ${SHAPE_LABELS[sheet.shape]} 90 degrees`}
+                            title={`Rotate ${getSheetDisplayName(sheet)} 90°`}
+                            aria-label={`Rotate ${getSheetDisplayName(sheet)} 90 degrees`}
                           >
                             <ArrowClockwise size={11.5} weight="bold" />
                           </button>
 
-                          {currentLevel.allowFlip && isShapeStrictlyChiral(sheet.shape) && (
+                          {currentLevel.allowFlip && isSheetStrictlyChiral(sheet) && (
                             <button
                               type="button"
                               data-no-drag="true"
@@ -1611,7 +1618,7 @@ export const VellumApp: React.FC = () => {
                                   : 'text-[#1e1b18] hover:bg-[#1e1b18]/12'
                               }`}
                               title="Flip asymmetric silhouette horizontally (⇄)"
-                              aria-label={`Flip ${SHAPE_LABELS[sheet.shape]} horizontally`}
+                              aria-label={`Flip ${getSheetDisplayName(sheet)} horizontally`}
                             >
                               <ArrowsLeftRight size={11} weight="bold" />
                             </button>
@@ -1628,7 +1635,7 @@ export const VellumApp: React.FC = () => {
                                   : 'text-[#1e1b18] hover:bg-[#1e1b18]/12'
                               }`}
                               title="Toggle Window Mat Invert (◩)"
-                              aria-label={`Invert ${SHAPE_LABELS[sheet.shape]} window mat`}
+                              aria-label={`Invert ${getSheetDisplayName(sheet)} window mat`}
                             >
                               <SquareHalf size={11.5} weight="fill" />
                             </button>
