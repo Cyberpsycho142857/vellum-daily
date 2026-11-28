@@ -6,7 +6,7 @@ export type StageTier = 0 | 1 | 2 | 3 | 4 | 5;
 export type PlayMode = 'daily' | 'studio' | 'community';
 
 /**
- * 18 museum-grade Bauhaus & Matisse cut-paper stencil forms (10 architectural + 8 strictly chiral).
+ * 24 museum-grade Bauhaus & Matisse cut-paper stencil forms (13 architectural + 11 strictly chiral).
  */
 export type CutoutShapeId =
   | 'half-disc'
@@ -19,7 +19,7 @@ export type CutoutShapeId =
   | 'twin-bars'
   | 'corner-notch'
   | 'double-dome'
-  // 8 Strictly Chiral (Handed) Forms for Flip ⇄ stages:
+  // 8 original strictly chiral forms:
   | 'bauhaus-arch'
   | 'crescent-cut'
   | 'l-hook'
@@ -27,7 +27,14 @@ export type CutoutShapeId =
   | 'comma-leaf'
   | 'offset-stairs'
   | 'dot-triad'
-  | 'skew-fin';
+  | 'skew-fin'
+  // 6 expressive modernist abstract-figurative forms (appended for 100% URL compatibility):
+  | 'peak-cone'
+  | 'horizon-slab'
+  | 'arch-bridge'
+  | 'twin-peaks'
+  | 'sail-wing'
+  | 'chalice-stem';
 
 export type PigmentBit = 0 | 1 | 2 | 4;
 export type CompositeSwatchCode = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
@@ -55,6 +62,10 @@ export type ShadowboxLevel = {
   author?: string | undefined;
   stageName: string;
   subtitle: string;
+  /** Optional curatorial movement / gallery note displayed on the solved museum wall plaque */
+  curatorNote?: string | undefined;
+  /** Optional art movement / exhibition tag (e.g. "After Matisse · Cut-Outs", "Bauhaus Study") */
+  artMovement?: string | undefined;
   catalogCode: string;
   allowFlip: boolean;
   allowInvert: boolean;

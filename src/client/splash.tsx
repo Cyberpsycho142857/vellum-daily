@@ -10,7 +10,7 @@ import { fetchGameState } from './lib/apiClient.ts';
 export const VellumSplash: React.FC = () => {
   const dayKey = useMemo(() => getTodayUtcDayKey(), []);
   const dayNumber = useMemo(() => getDayNumber(dayKey), [dayKey]);
-  const showcase = useMemo(() => getDailyShadowboxes(dayKey)[3]!, [dayKey]);
+  const showcase = useMemo(() => getDailyShadowboxes(dayKey)[2]!, [dayKey]);
 
   const [visibleCount, setVisibleCount] = useState(1);
   const [craftersToday, setCraftersToday] = useState(78);
@@ -46,12 +46,20 @@ export const VellumSplash: React.FC = () => {
   return (
     <div className="atelier-desk flex h-dvh w-full items-center justify-center overflow-hidden p-3 sm:p-5">
       <div className="atelier-card flex h-full max-h-[450px] w-full max-w-[660px] flex-col items-center justify-between gap-4 rounded-3xl p-4 sm:flex-row sm:gap-6 sm:p-6">
-        <div className="w-44 shrink-0 sm:w-64">
+        <div className="flex w-44 shrink-0 flex-col items-center gap-2 sm:w-64">
           <ShadowboxCanvas
             sheets={currentSheets}
             animatedSprings
-            ariaLabel={`Vellum Daily #${dayNumber} Shadowbox Preview`}
+            ariaLabel={`Vellum Daily #${dayNumber}: ${showcase.stageName}`}
           />
+          <div className="text-center">
+            <div className="font-editorial text-xs font-semibold text-[#1e1b18] italic sm:text-sm">
+              «{showcase.stageName}»
+            </div>
+            {showcase.artMovement && (
+              <div className="text-[10px] font-medium text-[#726a5f]">{showcase.artMovement}</div>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-1 flex-col items-center text-center sm:items-start sm:text-left">
@@ -64,8 +72,8 @@ export const VellumSplash: React.FC = () => {
             VELLUM
           </h1>
           <p className="mt-2 max-w-xs text-xs leading-relaxed text-[#645c52] sm:text-sm">
-            Stack translucent colored vellum, opaque gouache cardstock, and die-cut window mats
-            inside an ash-wood shadowbox to recreate 18 curated studies &amp; 6 daily works.
+            Assemble translucent colored vellum, opaque gouache cardstock, and die-cut window mats
+            to reconstruct 48 curated Bauhaus &amp; Matisse abstract works.
           </p>
 
           <div className="num-tabular mt-3 flex items-center gap-2.5 text-xs font-semibold text-[#564f45]">

@@ -38,15 +38,22 @@ function verifySingleLevel(level: ShadowboxLevel): void {
   // 3. Rich color output
   assert.ok(countDistinctSwatches(targetGrid) >= 2, `${level.id} has < 2 distinct colors`);
 
-  // 4. Strictly chiral shapes on Flip stages
+  // 4. Genuine chiral requirement on Flip stages (at least one strictly chiral sheet is flipped & non-redundant)
   if (level.allowFlip) {
-    assert.ok(
-      level.targetSheets.every((s) => isShapeStrictlyChiral(s.shape)),
-      `${level.id} has a non-chiral shape on a Flip stage`
+    const flippedChiral = level.targetSheets.filter(
+      (s) => s.flipped && isShapeStrictlyChiral(s.shape)
     );
     assert.ok(
-      level.targetSheets.some((s) => s.flipped),
-      `${level.id} Flip stage does not actually use flipped=true`
+      flippedChiral.length >= 1,
+      `${level.id} Flip stage has no flipped strictly chiral sheet`
+    );
+    const unflippedAny = level.targetSheets.map((s) =>
+      s.id === flippedChiral[0]!.id ? { ...s, flipped: false } : s
+    );
+    const flipDiff = compareShadowboxGrids(targetGrid, compositeShadowboxGrid(unflippedAny));
+    assert.ok(
+      flipDiff.mismatchedCells >= 30,
+      `${level.id} flipped sheet ${flippedChiral[0]!.shape} barely affects visual (${flipDiff.mismatchedCells})`
     );
   }
 
@@ -99,8 +106,9 @@ function verifySingleLevel(level: ShadowboxLevel): void {
   );
 }
 
-void describe('VELLUM chiral geometry, 18 Studio Series & 25-day Daily verification', async () => {
-  await it('proves all 8 CHIRAL_SHAPES are mathematically non-mirror-symmetric', () => {
+void describe('VELLUM 24-shape chirality, 18 Studio Paintings & 25-day Daily Exhibition verification', async () => {
+  await it('proves all 11 CHIRAL_SHAPES are mathematically non-mirror-symmetric', () => {
+    assert.equal(CHIRAL_SHAPES.length, 11);
     for (const shape of CHIRAL_SHAPES) {
       assert.equal(
         isShapeStrictlyChiral(shape),

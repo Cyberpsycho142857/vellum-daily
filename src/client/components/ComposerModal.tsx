@@ -46,23 +46,23 @@ const MATERIAL_PRESETS: Array<{ pigment: PigmentBit; material: PaperMaterial }> 
 ];
 
 const INITIAL_DRAFT: PaperSheet[] = [
-  { id: 'draft-1', shape: 'half-disc', pigment: 1, material: 'vellum', rotation: 0, flipped: false, inverted: false },
-  { id: 'draft-2', shape: 'bauhaus-arch', pigment: 2, material: 'vellum', rotation: 0, flipped: false, inverted: false },
-  { id: 'draft-3', shape: 'crescent-cut', pigment: 0, material: 'cutout', rotation: 2, flipped: false, inverted: false },
-  { id: 'draft-4', shape: 'pillar-bar', pigment: 4, material: 'card', rotation: 1, flipped: false, inverted: false },
+  { id: 'draft-1', shape: 'offset-orb', pigment: 1, material: 'vellum', rotation: 0, flipped: false, inverted: false },
+  { id: 'draft-2', shape: 'horizon-slab', pigment: 2, material: 'vellum', rotation: 0, flipped: false, inverted: false },
+  { id: 'draft-3', shape: 'sail-wing', pigment: 4, material: 'card', rotation: 0, flipped: false, inverted: false },
+  { id: 'draft-4', shape: 'crescent-cut', pigment: 0, material: 'cutout', rotation: 0, flipped: false, inverted: false },
 ];
 
 const SAMPLE_TITLES = [
-  'Solar Archway',
-  'Cobalt Window',
-  'Matisse Nocturne',
-  'Amber Horizon',
-  'Atelier Portal',
-  'Emerald Study',
+  'Sailboat at Dusk',
+  'Moon Over Kyoto',
+  'The Blue Viaduct',
+  'Icarus in Amber',
+  'Still Life in Cobalt',
+  'Bauhaus Nocturne',
 ];
 
 export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, onClose }) => {
-  const [title, setTitle] = useState('Solar Archway');
+  const [title, setTitle] = useState('Sailboat at Dusk');
   const [sheets, setSheets] = useState<PaperSheet[]>(() => INITIAL_DRAFT.map((s) => ({ ...s })));
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [publishing, setPublishing] = useState(false);
@@ -421,8 +421,8 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
                 })}
               </div>
 
-              {/* Shape Picker Grid (18 Swiss/Matisse Shapes) */}
-              <div className="mt-2 grid grid-cols-3 gap-1">
+              {/* Shape Picker Grid (24 Swiss/Matisse/Modernist Shapes) */}
+              <div className="mt-2 grid max-h-36 grid-cols-3 gap-1 overflow-y-auto pr-0.5">
                 {ALL_SHAPES.map((shape: CutoutShapeId) => (
                   <button
                     key={shape}

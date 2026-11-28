@@ -48,6 +48,7 @@ import {
   getMaterialLabel,
   getPigmentHex,
   INVERT_FRAME_SVG,
+  isShapeStrictlyChiral,
   scrambleCustomShadowbox,
   SHAPE_LABELS,
   validateCustomShadowbox,
@@ -99,9 +100,9 @@ function initCumulativeAngles(list: readonly PaperSheet[]): Record<string, numbe
 }
 
 const STUDIO_CHAPTERS = [
-  { label: 'I · Craft', start: 0, count: 6 },
-  { label: 'II · Aperture', start: 6, count: 6 },
-  { label: 'III · Master', start: 12, count: 6 },
+  { label: 'I · Landscapes', start: 0, count: 6 },
+  { label: 'II · Apertures', start: 6, count: 6 },
+  { label: 'III · Masterworks', start: 12, count: 6 },
 ] as const;
 
 function communityToLevel(item: CommunityPuzzleItem, idx: number): ShadowboxLevel {
@@ -278,7 +279,13 @@ export const VellumApp: React.FC = () => {
       if (!urlSharedPuzzle && res.progress.stageSolvedSheets[0]) {
         const st0 = getDailyShadowboxes(dayKey)[0]!;
         const saved0 = res.progress.stageSolvedSheets[0];
-        if (saved0.length === st0.targetSheets.length) {
+        const savedMatches =
+          saved0.length === st0.targetSheets.length &&
+          compareShadowboxGrids(
+            compositeShadowboxGrid(st0.targetSheets),
+            compositeShadowboxGrid(saved0)
+          ).exactMatch;
+        if (savedMatches) {
           celebratedLevelRef.current = st0.id;
           const copy = saved0.map((s) => ({ ...s }));
           setSheets(copy);
@@ -326,7 +333,15 @@ export const VellumApp: React.FC = () => {
       setMatchDeltaPulse(null);
       setPointerDrag(null);
 
-      if (saved && saved.length === lvl.targetSheets.length) {
+      const savedValid =
+        saved &&
+        saved.length === lvl.targetSheets.length &&
+        compareShadowboxGrids(
+          compositeShadowboxGrid(lvl.targetSheets),
+          compositeShadowboxGrid(saved)
+        ).exactMatch;
+
+      if (savedValid && saved) {
         celebratedLevelRef.current = lvl.id;
         const copy = saved.map((s) => ({ ...s }));
         setSheets(copy);
@@ -1184,16 +1199,18 @@ export const VellumApp: React.FC = () => {
         <main className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 sm:gap-2">
           <div className="flex w-full max-w-[740px] items-center justify-between gap-2 px-0.5">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                <span className="font-bold tracking-[0.12em] text-[#6e665b] uppercase">
+              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs">
+                <span className="num-tabular text-[10px] font-bold tracking-[0.12em] text-[#6e665b] uppercase">
                   {playMode === 'community'
                     ? 'Community'
                     : currentLevel.chapterLabel
-                      ? `${currentLevel.chapterLabel} · #${String(activeStageIndex + 1).padStart(2, '0')}`
-                      : `Daily ${activeStageIndex + 1}`}
+                      ? `${currentLevel.chapterLabel} · ${currentLevel.catalogCode}`
+                      : `Plate ${currentLevel.catalogCode}`}
                 </span>
                 <span className="text-[#b6ad9f]">·</span>
-                <span className="font-bold text-[#1e1b18]">{currentLevel.stageName}</span>
+                <span className="font-editorial text-[15px] leading-tight font-semibold text-[#1e1b18] italic sm:text-[17px]">
+                  «{currentLevel.stageName}»
+                </span>
                 {currentLevel.allowInvert && (
                   <span className="rounded-full bg-[#1e1b18]/10 px-2 py-0.5 text-[10px] font-bold text-[#1e1b18]">
                     ◩ Window Mat
@@ -1210,14 +1227,16 @@ export const VellumApp: React.FC = () => {
                   </span>
                 )}
               </div>
-              <p className="truncate text-[11px] text-[#6e665b]">
+              <p className="truncate text-[11px] text-[#645c52]">
                 {statusToast
                   ? statusToast
                   : hintBanner
                     ? `Hint: ${hintBanner} (tap Apply Hint)`
                     : swapColorSourceId
                       ? 'Tap a second pigment pill below to swap their paper materials'
-                      : currentLevel.subtitle}
+                      : currentLevel.artMovement
+                        ? `${currentLevel.artMovement} — ${currentLevel.subtitle}`
+                        : currentLevel.subtitle}
               </p>
             </div>
 
@@ -1335,13 +1354,20 @@ export const VellumApp: React.FC = () => {
                   <Check size={16} weight="bold" />
                 </span>
                 <div>
-                  <div className="text-sm font-bold text-[#1e1b18]">
-                    {movesUsed <= currentLevel.parMoves
-                      ? `★ Par Shadowbox Crafted (${movesUsed}/${currentLevel.parMoves} moves)`
-                      : `Shadowbox Crafted in ${movesUsed} Moves`}
+                  <div className="flex flex-wrap items-baseline gap-1.5">
+                    <span className="font-editorial text-base font-semibold text-[#1e1b18] italic">
+                      «{currentLevel.stageName}»
+                    </span>
+                    <span className="num-tabular rounded-full bg-[#148052]/12 px-2 py-0.5 text-[10px] font-bold text-[#106641]">
+                      {movesUsed <= currentLevel.parMoves
+                        ? `★ Par (${movesUsed}/${currentLevel.parMoves})`
+                        : `${movesUsed} Moves`}
+                    </span>
                   </div>
-                  <div className="text-xs text-[#6e665b]">
-                    {currentLevel.catalogCode} · {currentLevel.stageName} archived
+                  <div className="text-[11px] text-[#645c52]">
+                    {currentLevel.catalogCode}
+                    {currentLevel.artMovement ? ` · ${currentLevel.artMovement}` : ''} — hung in
+                    your Exhibition Archive
                   </div>
                 </div>
               </div>
@@ -1545,7 +1571,7 @@ export const VellumApp: React.FC = () => {
                             <ArrowClockwise size={11.5} weight="bold" />
                           </button>
 
-                          {currentLevel.allowFlip && (
+                          {currentLevel.allowFlip && isShapeStrictlyChiral(sheet.shape) && (
                             <button
                               type="button"
                               data-no-drag="true"
@@ -1555,7 +1581,7 @@ export const VellumApp: React.FC = () => {
                                   ? 'bg-[#5e2e87] text-[#f6f1e6]'
                                   : 'text-[#1e1b18] hover:bg-[#1e1b18]/12'
                               }`}
-                              title="Flip silhouette horizontally (⇄)"
+                              title="Flip asymmetric silhouette horizontally (⇄)"
                               aria-label={`Flip ${SHAPE_LABELS[sheet.shape]} horizontally`}
                             >
                               <ArrowsLeftRight size={11} weight="bold" />

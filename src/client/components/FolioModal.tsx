@@ -6,7 +6,6 @@ import type {
   PlayerStats,
   StudioSeriesProgress,
 } from '../../shared/api.ts';
-import { DAILY_STAGE_META } from '../../shared/levels.ts';
 import type { PlayMode, ShadowboxLevel } from '../../shared/types.ts';
 
 type FolioModalProps = {
@@ -113,15 +112,22 @@ export const FolioModal: React.FC<FolioModalProps> = ({
                 key={st.id}
                 className="flex items-center justify-between rounded-lg border border-[#3a2e1e]/10 bg-[#faf6ee] px-3 py-1.5 text-xs"
               >
-                <div className="flex items-center gap-2">
+                <div className="flex min-w-0 items-center gap-2">
                   <span
-                    className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
                       done ? 'bg-[#1e1b18] text-[#f6f1e6]' : 'bg-[#e6dfd1] text-[#6e665b]'
                     }`}
                   >
                     {done ? <Check size={11} weight="bold" /> : idx + 1}
                   </span>
-                  <span className="font-semibold text-[#1e1b18]">{DAILY_STAGE_META[idx]!.name}</span>
+                  <div className="min-w-0">
+                    <div className="font-editorial truncate text-[13px] leading-tight font-semibold text-[#1e1b18] italic">
+                      «{st.stageName}»
+                    </div>
+                    {st.artMovement && (
+                      <div className="truncate text-[10px] text-[#7a7266]">{st.artMovement}</div>
+                    )}
+                  </div>
                 </div>
                 <div className="num-tabular flex items-center gap-2">
                   {done ? (

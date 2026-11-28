@@ -44,6 +44,12 @@ export const SHAPE_LABELS: Record<CutoutShapeId, string> = {
   'offset-stairs': 'Asym Steps',
   'dot-triad': 'Triad Dots',
   'skew-fin': 'Angled Fin',
+  'peak-cone': 'Mountain Peak',
+  'horizon-slab': 'Horizon Band',
+  'arch-bridge': 'Viaduct Arch',
+  'twin-peaks': 'Twin Peaks',
+  'sail-wing': 'Spinnaker Sail',
+  'chalice-stem': 'Atelier Pitcher',
 };
 
 export const CHIRAL_SHAPES: readonly CutoutShapeId[] = [
@@ -55,6 +61,9 @@ export const CHIRAL_SHAPES: readonly CutoutShapeId[] = [
   'offset-stairs',
   'dot-triad',
   'skew-fin',
+  'twin-peaks',
+  'sail-wing',
+  'chalice-stem',
 ];
 
 export const ARCHITECTURAL_SHAPES: readonly CutoutShapeId[] = [
@@ -68,9 +77,38 @@ export const ARCHITECTURAL_SHAPES: readonly CutoutShapeId[] = [
   'twin-bars',
   'corner-notch',
   'double-dome',
+  'peak-cone',
+  'horizon-slab',
+  'arch-bridge',
 ];
 
-export const ALL_SHAPES: readonly CutoutShapeId[] = [...ARCHITECTURAL_SHAPES, ...CHIRAL_SHAPES];
+/** Ordered append-only shape registry so ?box= share codes stay 100% backward-compatible */
+export const ALL_SHAPES: readonly CutoutShapeId[] = [
+  'half-disc',
+  'offset-orb',
+  'diag-wedge',
+  'pillar-bar',
+  'quarter-fan',
+  'swiss-ring',
+  'step-stairs',
+  'twin-bars',
+  'corner-notch',
+  'double-dome',
+  'bauhaus-arch',
+  'crescent-cut',
+  'l-hook',
+  'flag-banner',
+  'comma-leaf',
+  'offset-stairs',
+  'dot-triad',
+  'skew-fin',
+  'peak-cone',
+  'horizon-slab',
+  'arch-bridge',
+  'twin-peaks',
+  'sail-wing',
+  'chalice-stem',
+];
 
 export function getMaterialLabel(pigment: PigmentBit, material: PaperMaterial): string {
   if (material === 'cutout') return 'Cream · Cutout';
@@ -123,6 +161,34 @@ const DOT_TRIAD_SVG = [
   circleSubpath(0.7 * 240, 0.72 * 240, 0.11 * 240),
 ].join(' ');
 
+const CHALICE_POLY: readonly (readonly [number, number])[] = [
+  [0.22, 0.18],
+  [0.6, 0.18],
+  [0.56, 0.38],
+  [0.76, 0.56],
+  [0.7, 0.88],
+  [0.28, 0.88],
+  [0.22, 0.56],
+  [0.38, 0.38],
+  [0.34, 0.28],
+];
+
+const CHALICE_SVG =
+  CHALICE_POLY.map(
+    ([u, v], idx) => `${idx === 0 ? 'M' : 'L'} ${(u * 240).toFixed(2)} ${(v * 240).toFixed(2)}`
+  ).join(' ') + ' Z';
+
+function pointInPoly(u: number, v: number, poly: readonly (readonly [number, number])[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i]!;
+    const [xj, yj] = poly[j]!;
+    const intersect = yi > v !== yj > v && u < ((xj - xi) * (v - yi)) / (yj - yi) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
 /**
  * Exact non-self-overlapping SVG paths inside viewBox 0..240 (100% safe for evenodd inverted window mats!).
  */
@@ -164,6 +230,18 @@ export function getCutoutSvgPath(shape: CutoutShapeId): string {
       return DOT_TRIAD_SVG;
     case 'skew-fin':
       return 'M 33.6 24 L 96 24 L 206.4 168 L 206.4 211.2 L 33.6 211.2 Z';
+    case 'peak-cone':
+      return 'M 120 38.4 L 216 216 L 24 216 Z';
+    case 'horizon-slab':
+      return 'M 19.2 139.2 H 220.8 V 220.8 H 19.2 Z';
+    case 'arch-bridge':
+      return 'M 19.2 211.2 A 100.8 100.8 0 0 1 220.8 211.2 L 170.4 211.2 A 50.4 50.4 0 0 0 69.6 211.2 Z';
+    case 'twin-peaks':
+      return 'M 19.2 216 L 76.8 43.2 L 134.4 148.8 L 177.6 86.4 L 220.8 216 Z';
+    case 'sail-wing':
+      return 'M 52.80 35.41 A 177.60 177.60 0 0 1 182.40 206.40 L 52.80 206.40 Z';
+    case 'chalice-stem':
+      return CHALICE_SVG;
   }
 }
 
@@ -244,6 +322,27 @@ export function sampleCutoutUnit(shape: CutoutShapeId, u: number, v: number): bo
         v <= 0.88 &&
         (u <= 0.4 || v >= 0.1 + ((u - 0.4) * 0.6) / 0.46)
       );
+    case 'peak-cone':
+      return v >= 0.16 && v <= 0.9 && Math.abs(u - 0.5) <= ((v - 0.16) / 0.74) * 0.4;
+    case 'horizon-slab':
+      return u >= 0.08 && u <= 0.92 && v >= 0.58 && v <= 0.92;
+    case 'arch-bridge': {
+      const d = Math.hypot(u - 0.5, v - 0.88);
+      return v <= 0.88 && d <= 0.42 && d >= 0.21;
+    }
+    case 'twin-peaks': {
+      if (u < 0.08 || u > 0.92 || v > 0.9) return false;
+      let topV: number;
+      if (u <= 0.32) topV = 0.9 - ((u - 0.08) / 0.24) * 0.72;
+      else if (u <= 0.56) topV = 0.18 + ((u - 0.32) / 0.24) * 0.44;
+      else if (u <= 0.74) topV = 0.62 - ((u - 0.56) / 0.18) * 0.26;
+      else topV = 0.36 + ((u - 0.74) / 0.18) * 0.54;
+      return v >= topV;
+    }
+    case 'sail-wing':
+      return u >= 0.22 && v <= 0.86 && Math.hypot(u - 0.02, v - 0.86) <= 0.74;
+    case 'chalice-stem':
+      return pointInPoly(u, v, CHALICE_POLY);
   }
 }
 
