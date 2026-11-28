@@ -57,12 +57,39 @@ function createRng(seedStr: string): () => number {
 const COLORWAY_EDITIONS: readonly {
   suffix: string;
   map: Record<PigmentBit, PigmentBit>;
+  swapPair?: readonly [RegExp, string, RegExp, string];
 }[] = [
   { suffix: '', map: { 0: 0, 1: 1, 2: 2, 4: 4 } },
-  { suffix: ' (Nocturne)', map: { 0: 0, 1: 4, 2: 2, 4: 1 } },
-  { suffix: ' (Ochre Study)', map: { 0: 0, 1: 2, 2: 1, 4: 4 } },
-  { suffix: ' (Crimson Dusk)', map: { 0: 0, 1: 1, 2: 4, 4: 2 } },
+  {
+    suffix: ' (Nocturne)',
+    map: { 0: 0, 1: 4, 2: 2, 4: 1 },
+    swapPair: [/\b(amber|golden|gold)\b/gi, 'crimson', /\b(crimson|vermilion|terracotta)\b/gi, 'amber'],
+  },
+  {
+    suffix: ' (Ochre Study)',
+    map: { 0: 0, 1: 2, 2: 1, 4: 4 },
+    swapPair: [/\b(amber|golden|gold)\b/gi, 'cobalt', /\b(cobalt|indigo|blue)\b/gi, 'ochre'],
+  },
+  {
+    suffix: ' (Crimson Dusk)',
+    map: { 0: 0, 1: 1, 2: 4, 4: 2 },
+    swapPair: [/\b(cobalt|indigo|blue)\b/gi, 'crimson', /\b(crimson|vermilion|terracotta)\b/gi, 'cobalt'],
+  },
 ];
+
+function adaptCuratorNoteForEdition(
+  note: string,
+  swapPair?: readonly [RegExp, string, RegExp, string]
+): string {
+  if (!swapPair) return note;
+  const [reA, toA, reB, toB] = swapPair;
+  const matchCase = (orig: string, rep: string) =>
+    orig[0] && orig[0] === orig[0].toUpperCase() ? rep[0]!.toUpperCase() + rep.slice(1) : rep;
+  // Two-pass sentinel swap so A->B and B->A never collide
+  const step1 = note.replace(reA, (m) => `@@A_${matchCase(m, toA)}@@`);
+  const step2 = step1.replace(reB, (m) => matchCase(m, toB));
+  return step2.replace(/@@A_([^@]+)@@/g, '$1');
+}
 
 export const DAILY_STAGE_META: readonly { name: string }[] = [
   { name: 'Study I · Light & Depth' },
@@ -163,6 +190,8 @@ function buildCuratedLevel(cfg: {
     rng
   );
 
+  const adaptedNote = adaptCuratorNoteForEdition(blueprint.curatorNote, edition.swapPair);
+
   return {
     id: cfg.id,
     mode: cfg.mode,
@@ -171,8 +200,8 @@ function buildCuratedLevel(cfg: {
     stageIndex: cfg.stageIndex,
     chapterLabel: blueprint.chapterLabel,
     stageName: `${blueprint.title}${edition.suffix}`,
-    subtitle: blueprint.curatorNote,
-    curatorNote: blueprint.curatorNote,
+    subtitle: adaptedNote,
+    curatorNote: adaptedNote,
     artMovement: blueprint.artMovement,
     catalogCode: cfg.catalogCode,
     allowFlip: blueprint.allowFlip,

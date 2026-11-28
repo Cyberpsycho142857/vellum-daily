@@ -248,8 +248,15 @@ export const VellumApp: React.FC = () => {
   const [showGallery, setShowGallery] = useState(false);
   const [showComposer, setShowComposer] = useState(false);
   const [shareToast, setShareToast] = useState<string | null>(null);
+  const [resetNonce, setResetNonce] = useState(0);
 
   const celebratedLevelRef = useRef<string | null>(null);
+  const playModeRef = useRef<PlayMode>(playMode);
+  const dailyIdxRef = useRef<StageTier>(dailyIdx);
+  useEffect(() => {
+    playModeRef.current = playMode;
+    dailyIdxRef.current = dailyIdx;
+  }, [playMode, dailyIdx]);
 
   const targetGrid = useMemo(
     () => compositeShadowboxGrid(currentLevel.targetSheets),
@@ -276,7 +283,12 @@ export const VellumApp: React.FC = () => {
         return merged.length > 0 ? merged : prev;
       });
 
-      if (!urlSharedPuzzle && res.progress.stageSolvedSheets[0]) {
+      if (
+        !urlSharedPuzzle &&
+        playModeRef.current === 'daily' &&
+        dailyIdxRef.current === 0 &&
+        res.progress.stageSolvedSheets[0]
+      ) {
         const st0 = getDailyShadowboxes(dayKey)[0]!;
         const saved0 = res.progress.stageSolvedSheets[0];
         const savedMatches =
@@ -332,6 +344,7 @@ export const VellumApp: React.FC = () => {
       setReplayVisibleCount(null);
       setMatchDeltaPulse(null);
       setPointerDrag(null);
+      setResetNonce((n) => n + 1);
 
       const savedValid =
         saved &&
@@ -381,6 +394,7 @@ export const VellumApp: React.FC = () => {
       setHighlightedSheetId(null);
       setHoveredSheetId(null);
       setReplayVisibleCount(null);
+      setResetNonce((n) => n + 1);
     },
     [dayKey]
   );
@@ -834,6 +848,7 @@ export const VellumApp: React.FC = () => {
       setMovesUsed(0);
       setShowCompare(false);
       setView3D(false);
+      setResetNonce((n) => n + 1);
       setStatusToast(res.message);
       window.setTimeout(() => setStatusToast(null), 3200);
     }
@@ -858,6 +873,20 @@ export const VellumApp: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (showComposer) {
+          setShowComposer(false);
+          return;
+        }
+        if (showGallery) {
+          setShowGallery(false);
+          return;
+        }
+        if (showReport) {
+          setShowReport(false);
+          return;
+        }
+      }
       if (showReport || showGallery || showComposer) return;
       if ((e.ctrlKey || e.metaKey || !e.altKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -1334,6 +1363,7 @@ export const VellumApp: React.FC = () => {
                   hoveredSheetId={hoveredSheetId}
                   cumulativeAngles={cumulativeAngles}
                   animatedSprings
+                  levelKey={`${currentLevel.id}:${resetNonce}`}
                   solved={solved}
                   interactive
                   onClickSheet={handleRotateSheet}
@@ -1349,25 +1379,24 @@ export const VellumApp: React.FC = () => {
         <footer className="relative mx-auto w-full max-w-[740px] shrink-0 pt-1.5 sm:pt-2">
           {solved ? (
             <div className="atelier-card flex flex-col items-center justify-between gap-2.5 rounded-2xl px-4 py-3 sm:flex-row sm:px-5">
-              <div className="flex items-center gap-2.5">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#148052] text-[#f6f1e6]">
                   <Check size={16} weight="bold" />
                 </span>
-                <div>
-                  <div className="flex flex-wrap items-baseline gap-1.5">
-                    <span className="font-editorial text-base font-semibold text-[#1e1b18] italic">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-editorial truncate text-base leading-tight font-semibold text-[#1e1b18] italic">
                       «{currentLevel.stageName}»
                     </span>
-                    <span className="num-tabular rounded-full bg-[#148052]/12 px-2 py-0.5 text-[10px] font-bold text-[#106641]">
+                    <span className="num-tabular shrink-0 rounded-full bg-[#148052]/12 px-2 py-0.5 text-[10px] font-bold text-[#106641]">
                       {movesUsed <= currentLevel.parMoves
                         ? `★ Par (${movesUsed}/${currentLevel.parMoves})`
                         : `${movesUsed} Moves`}
                     </span>
                   </div>
-                  <div className="text-[11px] text-[#645c52]">
+                  <div className="truncate text-[11px] text-[#645c52]">
                     {currentLevel.catalogCode}
-                    {currentLevel.artMovement ? ` · ${currentLevel.artMovement}` : ''} — hung in
-                    your Exhibition Archive
+                    {currentLevel.artMovement ? ` · ${currentLevel.artMovement}` : ' · Archived'}
                   </div>
                 </div>
               </div>
@@ -1443,7 +1472,7 @@ export const VellumApp: React.FC = () => {
 
                   return (
                     <div
-                      key={sheet.id}
+                      key={`${currentLevel.id}-${resetNonce}-${sheet.id}`}
                       ref={(el) => {
                         cardRefs.current[sheet.id] = el;
                       }}
@@ -1740,7 +1769,7 @@ export const VellumApp: React.FC = () => {
                 <span className="text-[11px] font-medium">Crafted by Redditors</span>
               </div>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                {communityList.slice(0, 6).map((item, idx) => {
+                {communityList.slice(0, 9).map((item, idx) => {
                   const done = communityProgress.solvedIds.includes(item.id);
                   const rate = Math.round((item.solves / Math.max(1, item.attempts)) * 100);
                   return (
@@ -1756,6 +1785,7 @@ export const VellumApp: React.FC = () => {
                       <div className="w-14 shrink-0">
                         <ShadowboxCanvas
                           sheets={item.targetSheets}
+                          resolution="thumb"
                           ariaLabel={`Community work ${item.title}`}
                         />
                       </div>
@@ -1799,6 +1829,7 @@ export const VellumApp: React.FC = () => {
                       <div className="w-full">
                         <ShadowboxCanvas
                           sheets={st.targetSheets}
+                          resolution="thumb"
                           ariaLabel={`Daily ${idx + 1} ${st.stageName}`}
                         />
                       </div>
@@ -1841,6 +1872,7 @@ export const VellumApp: React.FC = () => {
                         <div className="w-full">
                           <ShadowboxCanvas
                             sheets={st.targetSheets}
+                            resolution="thumb"
                             ariaLabel={`Studio #${st.stageIndex + 1} ${st.stageName}`}
                           />
                         </div>
@@ -1877,6 +1909,10 @@ export const VellumApp: React.FC = () => {
         leaderboard={leaderboard}
         percentile={percentile}
         shareToast={shareToast}
+        onSelectDailyStage={(idx) => {
+          setShowReport(false);
+          loadLevel('daily', idx);
+        }}
         onShareDaily={() => void handleShareDaily()}
         onClose={() => setShowReport(false)}
       />

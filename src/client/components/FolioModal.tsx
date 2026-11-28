@@ -19,6 +19,7 @@ type FolioModalProps = {
   leaderboard: LeaderboardRow[];
   percentile: number | null;
   shareToast: string | null;
+  onSelectDailyStage: (stageIndex: number) => void;
   onShareDaily: () => void;
   onClose: () => void;
 };
@@ -34,6 +35,7 @@ export const FolioModal: React.FC<FolioModalProps> = ({
   leaderboard,
   percentile,
   shareToast,
+  onSelectDailyStage,
   onShareDaily,
   onClose,
 }) => {
@@ -108,9 +110,11 @@ export const FolioModal: React.FC<FolioModalProps> = ({
             const moves = dailyProgress.stageMoves[idx] ?? 0;
             const isPar = done && moves <= st.parMoves;
             return (
-              <div
+              <button
                 key={st.id}
-                className="flex items-center justify-between rounded-lg border border-[#3a2e1e]/10 bg-[#faf6ee] px-3 py-1.5 text-xs"
+                type="button"
+                onClick={() => onSelectDailyStage(idx)}
+                className="flex w-full items-center justify-between rounded-lg border border-[#3a2e1e]/10 bg-[#faf6ee] px-3 py-1.5 text-left text-xs transition-colors hover:border-[#1e1b18]/40"
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <span
@@ -129,7 +133,7 @@ export const FolioModal: React.FC<FolioModalProps> = ({
                     )}
                   </div>
                 </div>
-                <div className="num-tabular flex items-center gap-2">
+                <div className="num-tabular flex shrink-0 items-center gap-2">
                   {done ? (
                     <>
                       <span
@@ -146,10 +150,10 @@ export const FolioModal: React.FC<FolioModalProps> = ({
                       </span>
                     </>
                   ) : (
-                    <span className="text-[#877e71]">Pending</span>
+                    <span className="text-[#877e71]">Play →</span>
                   )}
                 </div>
-              </div>
+              </button>
             );
           })}
         </div>

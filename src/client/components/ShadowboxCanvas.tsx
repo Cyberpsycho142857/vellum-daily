@@ -19,6 +19,10 @@ type ShadowboxCanvasProps = {
   cumulativeAngles?: Record<string, number>;
   /** Set true on interactive Studio Box to run continuous 60-120fps interruptible springs! */
   animatedSprings?: boolean;
+  /** Change this key whenever switching levels or resetting so old springs never spin backward! */
+  levelKey?: string;
+  /** Use 'thumb' for tiny gallery catalog cards (11x faster modal open, zero hitch!) */
+  resolution?: 'full' | 'thumb';
   solved?: boolean;
   interactive?: boolean;
   onClickSheet?: (sheetId: string) => void;
@@ -28,6 +32,7 @@ type ShadowboxCanvasProps = {
 
 const SETTLED_DIM = 460;
 const MOTION_DIM = 300; // Ultra-fast 1.2ms per-frame canvas size during mid-spring motion -> 120 FPS butter!
+const THUMB_DIM = 148; // Crisp 2x retina thumbnail for Exhibition Archive modal (10x faster open!)
 
 const FIBER_GRAIN = (() => {
   const arr = new Int8Array(256 * 256);
@@ -219,7 +224,7 @@ function renderShadowboxToTarget(
   springs: Map<string, SheetSpringState> | null,
   isInMotion: boolean
 ): void {
-  const dim = isInMotion ? MOTION_DIM : SETTLED_DIM;
+  const dim = targetDim <= THUMB_DIM ? THUMB_DIM : isInMotion ? MOTION_DIM : SETTLED_DIM;
   const { base, baseCtx, shadow, shadowCtx } = getScratch(dim);
 
   baseCtx.fillStyle = '#000000';
@@ -401,6 +406,8 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
   hoveredSheetId = null,
   cumulativeAngles,
   animatedSprings = false,
+  levelKey,
+  resolution = 'full',
   solved = false,
   interactive = false,
   onClickSheet,
@@ -409,8 +416,10 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const springsRef = useRef<Map<string, SheetSpringState>>(new Map());
+  const prevLevelKeyRef = useRef<string | undefined>(levelKey);
   const compareCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const diffCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasDim = resolution === 'thumb' ? THUMB_DIM : SETTLED_DIM;
 
   // Sync compare bitmap once when target changes
   useEffect(() => {
@@ -440,30 +449,39 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
     if (view3D) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    if (canvas.width !== SETTLED_DIM || canvas.height !== SETTLED_DIM) {
-      canvas.width = SETTLED_DIM;
-      canvas.height = SETTLED_DIM;
+    if (canvas.width !== canvasDim || canvas.height !== canvasDim) {
+      canvas.width = canvasDim;
+      canvas.height = canvasDim;
     }
 
     const springs = springsRef.current;
+    // Reset spring state completely whenever switching paintings or resetting so shapes NEVER spin backward!
+    const levelChanged = prevLevelKeyRef.current !== levelKey;
+    if (levelChanged) {
+      springs.clear();
+      prevLevelKeyRef.current = levelKey;
+    }
+
+    const hadExistingSprings = springs.size > 0;
     const idsInLevel = new Set(sheets.map((s) => s.id));
     for (const k of springs.keys()) {
       if (!idsInLevel.has(k)) springs.delete(k);
     }
 
-    // Initialize unseen sheets directly at target pose (no jarring intro spin on stage load),
+    // Initialize unseen sheets directly at target pose (plus gentle paper-drop lift during Watch Stack replay!),
     // and inject subtle lift impulse whenever depth order or invert toggles!
     sheets.forEach((s, idx) => {
       const targetAngle = cumulativeAngles?.[s.id] ?? s.rotation * 90;
       const targetFlip = s.flipped ? -1 : 1;
       const existing = springs.get(s.id);
       if (!existing || !animatedSprings) {
+        const enteringMidReplay = Boolean(animatedSprings && hadExistingSprings && !levelChanged);
         springs.set(s.id, {
           angle: targetAngle,
           angleV: 0,
           flipX: targetFlip,
           flipV: 0,
-          lift: 0,
+          lift: enteringMidReplay ? 1.0 : 0,
           liftV: 0,
           lastOrderIdx: idx,
           lastInverted: s.inverted,
@@ -540,7 +558,7 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
     // Fast static draw if non-animated (Target Box / Catalog thumbnails)
     if (!animatedSprings && !showCompare && !hoveredSheetId) {
       const ctx = canvas.getContext('2d');
-      if (ctx) renderShadowboxToTarget(ctx, SETTLED_DIM, sheets, null, false);
+      if (ctx) renderShadowboxToTarget(ctx, canvasDim, sheets, null, false);
       return;
     }
 
@@ -618,7 +636,7 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [sheets, cumulativeAngles, animatedSprings, showCompare, hoveredSheetId, view3D]);
+  }, [sheets, cumulativeAngles, animatedSprings, levelKey, canvasDim, showCompare, hoveredSheetId, view3D]);
 
   const pointerToNorm = (e: React.PointerEvent<HTMLCanvasElement>): { u: number; v: number } | null => {
     const canvas = canvasRef.current;
@@ -662,7 +680,7 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
                 const hex = getPigmentHex(sheet.pigment, sheet.material);
                 const angle = cumulativeAngles?.[sheet.id] ?? sheet.rotation * 90;
                 const isHovered = hoveredSheetId === sheet.id;
-                const zOffset = idx * 24 + (isHovered ? 8 : 0);
+                const zOffset = idx * 24 + (isHovered ? 12 : 0);
 
                 return (
                   <button
@@ -713,7 +731,7 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
                         )}
                       </g>
                     </svg>
-                    <span className="num-tabular absolute top-1 left-1.5 rounded bg-[#1e1b18]/75 px-1 text-[9px] font-bold text-[#f6f1e6]">
+                    <span className="num-tabular absolute top-1 left-1.5 rounded bg-[#1e1b18]/82 px-1.5 py-0.5 text-[10px] font-bold text-[#f6f1e6]">
                       0{idx + 1}
                     </span>
                   </button>

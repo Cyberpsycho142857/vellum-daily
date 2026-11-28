@@ -292,7 +292,9 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
                       <div className="flex items-center gap-2 truncate">
                         <span className="num-tabular font-bold opacity-75">0{idx + 1}</span>
                         <span
-                          className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/40"
+                          className={`h-2.5 w-2.5 shrink-0 rounded-full border ${
+                            sel ? 'border-white/50' : 'border-[#1e1b18]/35'
+                          }`}
                           style={{ backgroundColor: getPigmentHex(s.pigment, s.material) }}
                         />
                         <span className="truncate font-semibold">{SHAPE_LABELS[s.shape]}</span>
@@ -442,12 +444,18 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
 
             <button
               type="button"
-              disabled={!validation.valid || publishing}
+              disabled={!validation.valid || !title.trim() || publishing}
               onClick={() => void handleSubmit()}
               className="craft-btn-ink flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold disabled:opacity-45"
             >
               <Sparkle size={15} weight="fill" />
-              <span>{publishing ? 'Publishing…' : 'Publish Challenge to Community'}</span>
+              <span>
+                {publishing
+                  ? 'Publishing…'
+                  : !title.trim()
+                    ? 'Enter an Exhibition Title to Publish'
+                    : 'Publish Challenge to Community'}
+              </span>
             </button>
           </div>
         </div>
