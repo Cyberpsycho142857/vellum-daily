@@ -1,0 +1,526 @@
+import {
+  VERIFY_GRID_SIZE,
+  type CompositeSwatchCode,
+  type CutoutShapeId,
+  type PaperMaterial,
+  type PaperSheet,
+  type PigmentBit,
+  type RotationSteps,
+} from './types.ts';
+
+/**
+ * Curated museum Matisse / Bauhaus translucent vellum & matte gouache pigments.
+ */
+export const VELLUM_PALETTE: Record<
+  CompositeSwatchCode,
+  { name: string; hex: string; rgb: readonly [number, number, number] }
+> = {
+  0: { name: 'Archival Cream', hex: '#F6F1E6', rgb: [246, 241, 230] },
+  1: { name: 'Amber Vellum', hex: '#F0B318', rgb: [240, 179, 24] },
+  2: { name: 'Cobalt Vellum', hex: '#1D55CA', rgb: [29, 85, 202] },
+  3: { name: 'Botanical Emerald', hex: '#148052', rgb: [20, 128, 82] },
+  4: { name: 'Vermilion', hex: '#E04231', rgb: [224, 66, 49] },
+  5: { name: 'Persimmon', hex: '#EE6C1B', rgb: [238, 108, 27] },
+  6: { name: 'Velvet Plum', hex: '#5E2E87', rgb: [94, 46, 135] },
+  7: { name: 'Obsidian', hex: '#1E1B18', rgb: [30, 27, 24] },
+};
+
+export const SHAPE_LABELS: Record<CutoutShapeId, string> = {
+  'half-disc': 'Hemisphere',
+  'offset-orb': 'Solar Disc',
+  'diag-wedge': 'Diagonal Cut',
+  'pillar-bar': 'Pillar Strip',
+  'quarter-fan': 'Quarter Fan',
+  'swiss-ring': 'Split Ring',
+  'step-stairs': 'Ziggurat',
+  'twin-bars': 'Twin Slats',
+  'corner-notch': 'Notched Square',
+  'double-dome': 'Twin Arches',
+  'bauhaus-arch': 'Portal Arch',
+  'crescent-cut': 'Crescent',
+  'l-hook': 'L-Bracket',
+  'flag-banner': 'Pennant',
+  'comma-leaf': 'P-Leaf',
+  'offset-stairs': 'Asym Steps',
+  'dot-triad': 'Triad Dots',
+  'skew-fin': 'Angled Fin',
+};
+
+export const CHIRAL_SHAPES: readonly CutoutShapeId[] = [
+  'bauhaus-arch',
+  'crescent-cut',
+  'l-hook',
+  'flag-banner',
+  'comma-leaf',
+  'offset-stairs',
+  'dot-triad',
+  'skew-fin',
+];
+
+export const ARCHITECTURAL_SHAPES: readonly CutoutShapeId[] = [
+  'half-disc',
+  'offset-orb',
+  'diag-wedge',
+  'pillar-bar',
+  'quarter-fan',
+  'swiss-ring',
+  'step-stairs',
+  'twin-bars',
+  'corner-notch',
+  'double-dome',
+];
+
+export const ALL_SHAPES: readonly CutoutShapeId[] = [...ARCHITECTURAL_SHAPES, ...CHIRAL_SHAPES];
+
+export function getMaterialLabel(pigment: PigmentBit, material: PaperMaterial): string {
+  if (material === 'cutout') return 'Cream · Cutout';
+  const base =
+    pigment === 1 ? 'Amber' : pigment === 2 ? 'Cobalt' : pigment === 4 ? 'Vermilion' : 'Cream';
+  return material === 'vellum' ? `${base} · Vellum` : `${base} · Card`;
+}
+
+export function getPigmentHex(pigment: PigmentBit, material: PaperMaterial): string {
+  if (material === 'cutout') return VELLUM_PALETTE[0].hex;
+  return VELLUM_PALETTE[pigment].hex;
+}
+
+/** Inner mount bounds for inverted full-bleed window mats (0.06..0.94 -> 14.4..225.6) */
+export const INVERT_FRAME_SVG = 'M 14.4 14.4 H 225.6 V 225.6 H 14.4 Z';
+
+function buildCrescentPath(): string {
+  const cx1 = 0.46 * 240;
+  const cy1 = 0.5 * 240;
+  const r1 = 0.35 * 240;
+  const cx2 = 0.63 * 240;
+  const cy2 = 0.42 * 240;
+  const r2 = 0.26 * 240;
+
+  const dx = cx2 - cx1;
+  const dy = cy2 - cy1;
+  const d = Math.hypot(dx, dy);
+  const a = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, r1 * r1 - a * a));
+  const xm = cx1 + (a * dx) / d;
+  const ym = cy1 + (a * dy) / d;
+
+  const ix1 = xm + (h * dy) / d;
+  const iy1 = ym - (h * dx) / d;
+  const ix2 = xm - (h * dy) / d;
+  const iy2 = ym + (h * dx) / d;
+
+  return `M ${ix1.toFixed(2)} ${iy1.toFixed(2)} A ${r1.toFixed(2)} ${r1.toFixed(2)} 0 1 0 ${ix2.toFixed(2)} ${iy2.toFixed(2)} A ${r2.toFixed(2)} ${r2.toFixed(2)} 0 0 1 ${ix1.toFixed(2)} ${iy1.toFixed(2)} Z`;
+}
+
+const CRESCENT_SVG = buildCrescentPath();
+
+function circleSubpath(cx: number, cy: number, r: number): string {
+  return `M ${(cx + r).toFixed(2)} ${cy.toFixed(2)} A ${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(cx - r).toFixed(2)} ${cy.toFixed(2)} A ${r.toFixed(2)} ${r.toFixed(2)} 0 1 0 ${(cx + r).toFixed(2)} ${cy.toFixed(2)} Z`;
+}
+
+const DOT_TRIAD_SVG = [
+  circleSubpath(0.28 * 240, 0.28 * 240, 0.16 * 240),
+  circleSubpath(0.28 * 240, 0.7 * 240, 0.13 * 240),
+  circleSubpath(0.7 * 240, 0.72 * 240, 0.11 * 240),
+].join(' ');
+
+/**
+ * Exact non-self-overlapping SVG paths inside viewBox 0..240 (100% safe for evenodd inverted window mats!).
+ */
+export function getCutoutSvgPath(shape: CutoutShapeId): string {
+  switch (shape) {
+    case 'half-disc':
+      return 'M 19.2 14.4 A 105.6 105.6 0 0 1 19.2 225.6 Z';
+    case 'offset-orb':
+      return 'M 158.4 88.8 A 69.6 69.6 0 1 0 19.2 88.8 A 69.6 69.6 0 1 0 158.4 88.8 Z';
+    case 'diag-wedge':
+      return 'M 19.2 19.2 L 216 19.2 L 19.2 216 Z';
+    case 'pillar-bar':
+      return 'M 38.4 19.2 L 96 19.2 L 96 220.8 L 38.4 220.8 Z';
+    case 'quarter-fan':
+      return 'M 19.2 220.8 L 19.2 38.4 A 182.4 182.4 0 0 1 201.6 220.8 Z';
+    case 'swiss-ring':
+      return 'M 220.8 120 A 100.8 100.8 0 1 1 120 19.2 L 120 69.6 A 50.4 50.4 0 1 0 170.4 120 Z';
+    case 'step-stairs':
+      return 'M 19.2 220.8 L 19.2 48 L 86.4 48 L 86.4 110.4 L 153.6 110.4 L 153.6 168 L 220.8 168 L 220.8 220.8 Z';
+    case 'twin-bars':
+      return 'M 28.8 19.2 H 72 V 220.8 H 28.8 Z M 96 19.2 H 124.8 V 220.8 H 96 Z';
+    case 'corner-notch':
+      return 'M 24 24 H 158.4 V 100.8 A 57.6 57.6 0 0 0 100.8 158.4 H 24 Z';
+    case 'double-dome':
+      return 'M 19.2 19.2 A 50.4 50.4 0 0 1 19.2 120 Z M 19.2 120 A 50.4 50.4 0 0 1 19.2 220.8 Z';
+    case 'bauhaus-arch':
+      return 'M 28.8 220.8 L 28.8 100.8 A 60 60 0 0 1 148.8 100.8 L 148.8 220.8 Z';
+    case 'crescent-cut':
+      return CRESCENT_SVG;
+    case 'l-hook':
+      return 'M 28.8 24 H 86.4 V 153.6 H 177.6 V 211.2 H 28.8 Z';
+    case 'flag-banner':
+      return 'M 28.8 24 H 81.6 L 206.4 76.8 L 81.6 129.6 V 216 H 28.8 Z';
+    case 'comma-leaf':
+      return 'M 33.6 33.6 H 115.2 A 57.6 57.6 0 1 1 115.2 148.8 H 96 V 211.2 H 33.6 Z';
+    case 'offset-stairs':
+      return 'M 24 211.2 V 28.8 H 81.6 V 96 H 148.8 V 163.2 H 206.4 V 211.2 Z';
+    case 'dot-triad':
+      return DOT_TRIAD_SVG;
+    case 'skew-fin':
+      return 'M 33.6 24 L 96 24 L 206.4 168 L 206.4 211.2 L 33.6 211.2 Z';
+  }
+}
+
+export function sampleCutoutUnit(shape: CutoutShapeId, u: number, v: number): boolean {
+  switch (shape) {
+    case 'half-disc':
+      return u >= 0.08 && Math.hypot(u - 0.08, v - 0.5) <= 0.44;
+    case 'offset-orb':
+      return Math.hypot(u - 0.37, v - 0.37) <= 0.29;
+    case 'diag-wedge':
+      return u >= 0.08 && v >= 0.08 && u + v <= 0.98;
+    case 'pillar-bar':
+      return u >= 0.16 && u <= 0.4 && v >= 0.08 && v <= 0.92;
+    case 'quarter-fan':
+      return u >= 0.08 && v <= 0.92 && Math.hypot(u - 0.08, v - 0.92) <= 0.76;
+    case 'swiss-ring': {
+      const d = Math.hypot(u - 0.5, v - 0.5);
+      return d <= 0.42 && d >= 0.21 && !(u > 0.5 && v < 0.5);
+    }
+    case 'step-stairs':
+      return (
+        u >= 0.08 &&
+        v <= 0.92 &&
+        ((u <= 0.36 && v >= 0.2) || (u <= 0.64 && v >= 0.46) || (u <= 0.92 && v >= 0.7))
+      );
+    case 'twin-bars':
+      return v >= 0.08 && v <= 0.92 && ((u >= 0.12 && u <= 0.3) || (u >= 0.4 && u <= 0.52));
+    case 'corner-notch':
+      return u >= 0.1 && u <= 0.66 && v >= 0.1 && v <= 0.66 && Math.hypot(u - 0.66, v - 0.66) >= 0.24;
+    case 'double-dome':
+      return (
+        u >= 0.08 &&
+        (Math.hypot(u - 0.08, v - 0.29) <= 0.21 || Math.hypot(u - 0.08, v - 0.71) <= 0.21)
+      );
+    case 'bauhaus-arch':
+      return (
+        (u >= 0.12 && u <= 0.62 && v >= 0.42 && v <= 0.92) ||
+        (v <= 0.42 && Math.hypot(u - 0.37, v - 0.42) <= 0.25)
+      );
+    case 'crescent-cut':
+      return Math.hypot(u - 0.46, v - 0.5) <= 0.35 && Math.hypot(u - 0.63, v - 0.42) >= 0.26;
+    case 'l-hook':
+      return (
+        (u >= 0.12 && u <= 0.36 && v >= 0.1 && v <= 0.88) ||
+        (u >= 0.12 && u <= 0.74 && v >= 0.64 && v <= 0.88)
+      );
+    case 'flag-banner':
+      return (
+        (u >= 0.12 && u <= 0.34 && v >= 0.1 && v <= 0.9) ||
+        (u >= 0.34 &&
+          u <= 0.86 &&
+          v >= 0.1 + ((u - 0.34) * 0.22) / 0.52 &&
+          v <= 0.54 - ((u - 0.34) * 0.22) / 0.52)
+      );
+    case 'comma-leaf':
+      return (
+        (u >= 0.14 && u <= 0.4 && v >= 0.14 && v <= 0.88) ||
+        (u >= 0.4 && u <= 0.48 && v >= 0.14 && v <= 0.62) ||
+        (u >= 0.48 && Math.hypot(u - 0.48, v - 0.38) <= 0.24)
+      );
+    case 'offset-stairs':
+      return (
+        (u >= 0.1 && u <= 0.34 && v >= 0.12 && v <= 0.88) ||
+        (u >= 0.34 && u <= 0.62 && v >= 0.4 && v <= 0.88) ||
+        (u >= 0.62 && u <= 0.86 && v >= 0.68 && v <= 0.88)
+      );
+    case 'dot-triad':
+      return (
+        Math.hypot(u - 0.28, v - 0.28) <= 0.16 ||
+        Math.hypot(u - 0.28, v - 0.7) <= 0.13 ||
+        Math.hypot(u - 0.7, v - 0.72) <= 0.11
+      );
+    case 'skew-fin':
+      return (
+        u >= 0.14 &&
+        u <= 0.86 &&
+        v >= 0.1 &&
+        v <= 0.88 &&
+        (u <= 0.4 || v >= 0.1 + ((u - 0.4) * 0.6) / 0.46)
+      );
+  }
+}
+
+export function sampleTransformedSheet(sheet: PaperSheet, u: number, v: number): boolean {
+  const dx = u - 0.5;
+  const dy = v - 0.5;
+  let fx: number;
+  let fy: number;
+  if (sheet.rotation === 0) {
+    fx = dx;
+    fy = dy;
+  } else if (sheet.rotation === 1) {
+    fx = dy;
+    fy = -dx;
+  } else if (sheet.rotation === 2) {
+    fx = -dx;
+    fy = -dy;
+  } else {
+    fx = -dy;
+    fy = dx;
+  }
+  const sx = sheet.flipped ? -fx : fx;
+  const insideShape = sampleCutoutUnit(sheet.shape, sx + 0.5, fy + 0.5);
+  if (!sheet.inverted) return insideShape;
+
+  // Inverted window mat covers the inner shadowbox cavity [0.06, 0.94] EXCEPT inside the cutout shape!
+  const inMount = u >= 0.06 && u <= 0.94 && v >= 0.06 && v <= 0.94;
+  return inMount && !insideShape;
+}
+
+export function compositeShadowboxGrid(
+  sheets: readonly PaperSheet[],
+  size: number = VERIFY_GRID_SIZE
+): Uint8Array {
+  const out = new Uint8Array(size * size);
+  for (let row = 0; row < size; row++) {
+    const v = (row + 0.5) / size;
+    for (let col = 0; col < size; col++) {
+      const u = (col + 0.5) / size;
+      let color = 0;
+      for (let i = 0; i < sheets.length; i++) {
+        const sheet = sheets[i]!;
+        if (!sampleTransformedSheet(sheet, u, v)) continue;
+        if (sheet.material === 'cutout') {
+          color = 0;
+        } else if (sheet.material === 'card') {
+          color = sheet.pigment;
+        } else {
+          color = color | sheet.pigment;
+        }
+      }
+      out[row * size + col] = color;
+    }
+  }
+  return out;
+}
+
+export type ShadowboxDiffResult = {
+  exactMatch: boolean;
+  matchPercent: number;
+  mismatchedCells: number;
+  totalCells: number;
+};
+
+export function compareShadowboxGrids(
+  target: Uint8Array,
+  candidate: Uint8Array
+): ShadowboxDiffResult {
+  const total = target.length;
+  let mismatched = 0;
+  for (let i = 0; i < total; i++) {
+    if (target[i] !== candidate[i]) mismatched++;
+  }
+  const rawPct = Math.round(((total - mismatched) / total) * 100);
+  const matchPercent = mismatched === 0 ? 100 : Math.min(99, rawPct);
+  return {
+    exactMatch: mismatched === 0,
+    matchPercent,
+    mismatchedCells: mismatched,
+    totalCells: total,
+  };
+}
+
+export function countVisibleContribution(sheets: readonly PaperSheet[], skipIndex: number): number {
+  const full = compositeShadowboxGrid(sheets, 40);
+  const without = compositeShadowboxGrid(
+    sheets.filter((_, i) => i !== skipIndex),
+    40
+  );
+  let diff = 0;
+  for (let i = 0; i < full.length; i++) {
+    if (full[i] !== without[i]) diff++;
+  }
+  return diff;
+}
+
+export function countDistinctSwatches(grid: Uint8Array): number {
+  const seen = new Set<number>();
+  for (let i = 0; i < grid.length; i++) {
+    if (grid[i]! !== 0) seen.add(grid[i]!);
+  }
+  return seen.size;
+}
+
+/**
+ * Verify whether two states of a single sheet produce identical silhouettes (avoids redundant flip hints!).
+ */
+function sheetsVisuallyIdentical(a: PaperSheet, b: PaperSheet): boolean {
+  if (a.shape !== b.shape || a.inverted !== b.inverted) return false;
+  const n = 24;
+  for (let r = 0; r < n; r++) {
+    const v = (r + 0.5) / n;
+    for (let c = 0; c < n; c++) {
+      const u = (c + 0.5) / n;
+      if (sampleTransformedSheet(a, u, v) !== sampleTransformedSheet(b, u, v)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Check if a cutout shape is genuinely chiral (no 90° rotation of unflipped matches flipped=true).
+ */
+export function isShapeStrictlyChiral(shape: CutoutShapeId): boolean {
+  const flippedRef: PaperSheet = {
+    id: 'ref',
+    shape,
+    pigment: 1,
+    material: 'card',
+    rotation: 0,
+    flipped: true,
+    inverted: false,
+  };
+  for (const rot of [0, 1, 2, 3] as const) {
+    const probe: PaperSheet = { ...flippedRef, flipped: false, rotation: rot };
+    if (sheetsVisuallyIdentical(flippedRef, probe)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export type HintSuggestion = {
+  sheetId: string;
+  action: 'color' | 'invert' | 'flip' | 'rotate' | 'reorder';
+  message: string;
+  targetRotation: RotationSteps;
+  targetFlipped: boolean;
+  targetInverted: boolean;
+  targetIndex: number;
+  targetPigment: PigmentBit;
+  targetMaterial: PaperMaterial;
+};
+
+export function computeSingleHint(
+  targetSheets: readonly PaperSheet[],
+  currentSheets: readonly PaperSheet[]
+): HintSuggestion | null {
+  // 1. Check pigment/material swap first
+  for (let tIdx = 0; tIdx < targetSheets.length; tIdx++) {
+    const t = targetSheets[tIdx]!;
+    const cur = currentSheets.find((c) => c.id === t.id);
+    if (!cur) continue;
+    if (cur.pigment !== t.pigment || cur.material !== t.material) {
+      return {
+        sheetId: cur.id,
+        action: 'color',
+        message: `Assign ${getMaterialLabel(t.pigment, t.material)} to ${SHAPE_LABELS[cur.shape]}`,
+        targetRotation: t.rotation,
+        targetFlipped: t.flipped,
+        targetInverted: t.inverted,
+        targetIndex: tIdx,
+        targetPigment: t.pigment,
+        targetMaterial: t.material,
+      };
+    }
+  }
+
+  // 2. Check window inversion (Positive vs Negative Window Mat)
+  for (let tIdx = 0; tIdx < targetSheets.length; tIdx++) {
+    const t = targetSheets[tIdx]!;
+    const cur = currentSheets.find((c) => c.id === t.id);
+    if (!cur) continue;
+    if (cur.inverted !== t.inverted) {
+      return {
+        sheetId: cur.id,
+        action: 'invert',
+        message: t.inverted
+          ? `Invert ${SHAPE_LABELS[cur.shape]} into a Window Frame (◩)`
+          : `Switch ${SHAPE_LABELS[cur.shape]} back to a Solid Cutout (◩)`,
+        targetRotation: t.rotation,
+        targetFlipped: t.flipped,
+        targetInverted: t.inverted,
+        targetIndex: tIdx,
+        targetPigment: t.pigment,
+        targetMaterial: t.material,
+      };
+    }
+  }
+
+  // 3. Check flip / rotation (skipping redundant flip if visually identical via rotation!)
+  for (let tIdx = 0; tIdx < targetSheets.length; tIdx++) {
+    const t = targetSheets[tIdx]!;
+    const cur = currentSheets.find((c) => c.id === t.id);
+    if (!cur) continue;
+    if (sheetsVisuallyIdentical(cur, t)) continue;
+
+    if (cur.flipped !== t.flipped) {
+      // Check if a simple rotation without flipping already matches target!
+      let canJustRotate: RotationSteps | null = null;
+      for (const r of [0, 1, 2, 3] as const) {
+        if (sheetsVisuallyIdentical({ ...cur, rotation: r }, t)) {
+          canJustRotate = r;
+          break;
+        }
+      }
+      if (canJustRotate !== null) {
+        return {
+          sheetId: cur.id,
+          action: 'rotate',
+          message: `Rotate ${SHAPE_LABELS[cur.shape]} to ${canJustRotate * 90}°`,
+          targetRotation: canJustRotate,
+          targetFlipped: cur.flipped,
+          targetInverted: t.inverted,
+          targetIndex: tIdx,
+          targetPigment: t.pigment,
+          targetMaterial: t.material,
+        };
+      }
+      return {
+        sheetId: cur.id,
+        action: 'flip',
+        message: `Flip ${SHAPE_LABELS[cur.shape]} horizontally (⇄)`,
+        targetRotation: t.rotation,
+        targetFlipped: t.flipped,
+        targetInverted: t.inverted,
+        targetIndex: tIdx,
+        targetPigment: t.pigment,
+        targetMaterial: t.material,
+      };
+    }
+
+    if (cur.rotation !== t.rotation) {
+      return {
+        sheetId: cur.id,
+        action: 'rotate',
+        message: `Rotate ${SHAPE_LABELS[cur.shape]} to ${t.rotation * 90}°`,
+        targetRotation: t.rotation,
+        targetFlipped: t.flipped,
+        targetInverted: t.inverted,
+        targetIndex: tIdx,
+        targetPigment: t.pigment,
+        targetMaterial: t.material,
+      };
+    }
+  }
+
+  // 4. Check back-to-front layer order
+  for (let tIdx = 0; tIdx < targetSheets.length; tIdx++) {
+    const t = targetSheets[tIdx]!;
+    const curIdx = currentSheets.findIndex((c) => c.id === t.id);
+    if (curIdx !== tIdx) {
+      return {
+        sheetId: t.id,
+        action: 'reorder',
+        message: `Move ${SHAPE_LABELS[t.shape]} to Sheet 0${tIdx + 1}`,
+        targetRotation: t.rotation,
+        targetFlipped: t.flipped,
+        targetInverted: t.inverted,
+        targetIndex: tIdx,
+        targetPigment: t.pigment,
+        targetMaterial: t.material,
+      };
+    }
+  }
+
+  return null;
+}
