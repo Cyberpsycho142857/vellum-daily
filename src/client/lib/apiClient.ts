@@ -1,24 +1,33 @@
 import type {
+  CommunityPlayerProgress,
+  CommunityPuzzleItem,
   CompleteDailyRequest,
   CompleteDailyResponse,
   GameStateResponse,
   LeaderboardRow,
   PlayerDailyProgress,
   PlayerStats,
+  PublishCommunityPuzzleRequest,
+  PublishCommunityPuzzleResponse,
   SaveStageRequest,
   SaveStageResponse,
-  SharedShadowboxWork,
   ShareBoxRequest,
   ShareBoxResponse,
   StudioSeriesProgress,
 } from '../../shared/api.ts';
-import { DAILY_STAGE_META, getDailyShadowboxes, getDayNumber } from '../../shared/levels.ts';
+import { buildCuratedCommunityPuzzles, getDayNumber } from '../../shared/levels.ts';
+import {
+  encodeShadowboxCode,
+  scrambleCustomShadowbox,
+  validateCustomShadowbox,
+} from '../../shared/vellumEngine.ts';
 import { DAILY_STAGE_COUNT, STUDIO_SERIES_COUNT, type PaperSheet } from '../../shared/types.ts';
 
 const LS_STATS_KEY = 'vellum:v1:stats';
 const LS_PROG_PREFIX = 'vellum:v1:prog:';
-const LS_GALLERY_PREFIX = 'vellum:v1:gallery:';
 const LS_STUDIO_KEY = 'vellum:v1:studio18';
+const LS_COMMUNITY_PUZZLES_KEY = 'vellum:v1:communityPuzzles';
+const LS_COMMUNITY_PROG_KEY = 'vellum:v1:communityProg';
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -33,7 +42,7 @@ function writeJson(key: string, val: unknown): void {
   try {
     window.localStorage.setItem(key, JSON.stringify(val));
   } catch {
-    // Ignore restricted webview storage errors
+    // Ignore storage quota / webview restriction
   }
 }
 
@@ -71,27 +80,15 @@ export function saveStudioStageProgress(
   return prev;
 }
 
-function buildSeededGallery(dayKey: string): SharedShadowboxWork[] {
-  const stages = getDailyShadowboxes(dayKey);
-  const curators = [
-    'matisse_studio',
-    'albers_glass',
-    'nordic_ash',
-    'washi_craft',
-    'bauhaus_box',
-    'atelier_klee',
-  ];
-  return stages.map((st, idx) => ({
-    id: `seed-${dayKey}-${idx}`,
-    dayKey,
-    stageIndex: idx as 0 | 1 | 2 | 3 | 4 | 5,
-    username: curators[idx % curators.length]!,
-    movesUsed: st.parMoves,
-    parMoves: st.parMoves,
-    title: DAILY_STAGE_META[idx]!.name,
-    sheets: st.targetSheets,
-    createdAt: Date.now() - (6 - idx) * 420000,
-  }));
+export function loadCommunityPlayerProgress(): CommunityPlayerProgress {
+  return readJson<CommunityPlayerProgress>(LS_COMMUNITY_PROG_KEY, {
+    solvedIds: [],
+    upvotedIds: [],
+  });
+}
+
+export function saveCommunityPlayerProgress(next: CommunityPlayerProgress): void {
+  writeJson(LS_COMMUNITY_PROG_KEY, next);
 }
 
 export async function fetchGameState(dayKey: string): Promise<GameStateResponse> {
@@ -101,7 +98,7 @@ export async function fetchGameState(dayKey: string): Promise<GameStateResponse>
       return (await res.json()) as GameStateResponse;
     }
   } catch {
-    // Local preview fallback
+    // Standalone preview fallback
   }
 
   const player = readJson<PlayerStats>(LS_STATS_KEY, {
@@ -115,8 +112,12 @@ export async function fetchGameState(dayKey: string): Promise<GameStateResponse>
     `${LS_PROG_PREFIX}${dayKey}`,
     emptyDailyProgress(dayKey)
   );
-  const savedGallery = readJson<SharedShadowboxWork[]>(`${LS_GALLERY_PREFIX}${dayKey}`, []);
-  const communityWorks = [...savedGallery, ...buildSeededGallery(dayKey)].slice(0, 12);
+  const customLocal = readJson<CommunityPuzzleItem[]>(LS_COMMUNITY_PUZZLES_KEY, []);
+  const seeded = buildCuratedCommunityPuzzles();
+  const mergedCommunity = [
+    ...customLocal,
+    ...seeded.filter((s) => !customLocal.some((c) => c.id === s.id)),
+  ].slice(0, 24);
 
   const leaderboard: LeaderboardRow[] = [
     { username: 'matisse_studio', totalMoves: 38, totalPar: 40, parStages: 6, rank: 1 },
@@ -131,9 +132,9 @@ export async function fetchGameState(dayKey: string): Promise<GameStateResponse>
     subredditName: 'VellumDaily',
     player,
     progress,
-    communityWorks,
+    communityPuzzles: mergedCommunity,
     leaderboard,
-    totalCraftersToday: 78,
+    totalCraftersToday: 84,
   };
 }
 
@@ -161,24 +162,7 @@ export async function saveDailyStageWork(payload: SaveStageRequest): Promise<Sav
   prog.stageSolvedSheets[payload.stageIndex] = payload.sheets;
   prog.completedAll = prog.completedStages.every(Boolean);
   writeJson(key, prog);
-
-  const work: SharedShadowboxWork = {
-    id: `local-${payload.dayKey}-${payload.stageIndex}`,
-    dayKey: payload.dayKey,
-    stageIndex: payload.stageIndex,
-    username: 'you',
-    movesUsed: payload.movesUsed,
-    parMoves: payload.parMoves,
-    title: DAILY_STAGE_META[payload.stageIndex]!.name,
-    sheets: payload.sheets,
-    createdAt: Date.now(),
-  };
-
-  const gKey = `${LS_GALLERY_PREFIX}${payload.dayKey}`;
-  const prev = readJson<SharedShadowboxWork[]>(gKey, []).filter((x) => x.id !== work.id);
-  writeJson(gKey, [work, ...prev].slice(0, 12));
-
-  return { ok: true, work };
+  return { ok: true };
 }
 
 export async function completeDailyShadowboxes(
@@ -233,8 +217,77 @@ export async function completeDailyShadowboxes(
     percentile: totalMoves <= totalPar ? 96 : 84,
     player,
     leaderboard,
-    totalCraftersToday: 79,
+    totalCraftersToday: 85,
   };
+}
+
+export async function publishCommunityPuzzle(
+  payload: PublishCommunityPuzzleRequest
+): Promise<PublishCommunityPuzzleResponse> {
+  try {
+    const res = await fetch('/api/community/publish', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok && res.headers.get('content-type')?.includes('application/json')) {
+      return (await res.json()) as PublishCommunityPuzzleResponse;
+    }
+  } catch {
+    // Local fallback
+  }
+
+  const check = validateCustomShadowbox(payload.targetSheets);
+  const id = `usr-${Date.now()}`;
+  const puzzle: CommunityPuzzleItem = {
+    id,
+    title: payload.title.trim() || 'Untitled Study',
+    author: 'you',
+    targetSheets: payload.targetSheets,
+    initialSheets: scrambleCustomShadowbox(payload.targetSheets, id),
+    allowFlip: check.allowFlip,
+    allowInvert: check.allowInvert,
+    parMoves: check.parMoves,
+    attempts: 1,
+    solves: 1,
+    upvotes: 1,
+    createdAt: Date.now(),
+    shareCode: encodeShadowboxCode(payload.targetSheets),
+  };
+
+  const prev = readJson<CommunityPuzzleItem[]>(LS_COMMUNITY_PUZZLES_KEY, []);
+  writeJson(LS_COMMUNITY_PUZZLES_KEY, [puzzle, ...prev].slice(0, 18));
+
+  return {
+    ok: true,
+    puzzle,
+    postedToReddit: false,
+    message: `"${puzzle.title}" published to Community Exhibition!`,
+  };
+}
+
+export async function recordCommunitySolve(puzzleId: string): Promise<void> {
+  try {
+    await fetch('/api/community/solve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ puzzleId, solved: true }),
+    });
+  } catch {
+    // Local fallback handled optimistically in UI
+  }
+}
+
+export async function upvoteCommunityPuzzle(puzzleId: string): Promise<void> {
+  try {
+    await fetch('/api/community/upvote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ puzzleId }),
+    });
+  } catch {
+    // Local fallback handled optimistically in UI
+  }
 }
 
 export async function shareShadowboxFolio(payload: ShareBoxRequest): Promise<ShareBoxResponse> {

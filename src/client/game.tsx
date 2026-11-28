@@ -10,8 +10,10 @@ import {
   CaretRight,
   Check,
   Columns,
+  Heart,
   Lightbulb,
   Play,
+  Plus,
   SpeakerHigh,
   SpeakerSlash,
   SquareHalf,
@@ -22,13 +24,15 @@ import {
 } from '@phosphor-icons/react';
 import './index.css';
 import type {
+  CommunityPlayerProgress,
+  CommunityPuzzleItem,
   LeaderboardRow,
   PlayerDailyProgress,
   PlayerStats,
-  SharedShadowboxWork,
   StudioSeriesProgress,
 } from '../shared/api.ts';
 import {
+  buildCuratedCommunityPuzzles,
   getDailyShadowboxes,
   getDayNumber,
   getStudioSeriesLevels,
@@ -38,30 +42,39 @@ import {
   compareShadowboxGrids,
   compositeShadowboxGrid,
   computeSingleHint,
+  decodeShadowboxCode,
   getCutoutSvgPath,
   getMaterialLabel,
   getPigmentHex,
   INVERT_FRAME_SVG,
+  scrambleCustomShadowbox,
   SHAPE_LABELS,
+  validateCustomShadowbox,
 } from '../shared/vellumEngine.ts';
 import {
   DAILY_STAGE_COUNT,
-  STUDIO_SERIES_COUNT,
   type PaperSheet,
   type PlayMode,
   type RotationSteps,
   type ShadowboxLevel,
+  type SheetAnimKind,
   type StageTier,
 } from '../shared/types.ts';
+import { ComposerModal } from './components/ComposerModal.tsx';
 import { FolioModal } from './components/FolioModal.tsx';
 import { ShadowboxCanvas } from './components/ShadowboxCanvas.tsx';
 import {
   completeDailyShadowboxes,
   fetchGameState,
+  loadCommunityPlayerProgress,
   loadStudioSeriesProgress,
+  publishCommunityPuzzle,
+  recordCommunitySolve,
+  saveCommunityPlayerProgress,
   saveDailyStageWork,
   saveStudioStageProgress,
   shareShadowboxFolio,
+  upvoteCommunityPuzzle,
 } from './lib/apiClient.ts';
 import {
   isSoundMuted,
@@ -84,8 +97,58 @@ const STUDIO_CHAPTERS = [
   { label: 'III · Master', start: 12, count: 6 },
 ] as const;
 
+function communityToLevel(item: CommunityPuzzleItem, idx: number): ShadowboxLevel {
+  const rate = Math.round((item.solves / Math.max(1, item.attempts)) * 100);
+  return {
+    id: item.id,
+    mode: 'community',
+    dayKey: 'community',
+    dayNumber: idx + 1,
+    stageIndex: idx,
+    author: item.author,
+    stageName: item.title,
+    subtitle: `Crafted by u/${item.author} · Solved by ${rate}% of Redditors`,
+    catalogCode: `CM.${String(idx + 1).padStart(2, '0')}`,
+    allowFlip: item.allowFlip,
+    allowInvert: item.allowInvert,
+    allowColorSwap: false,
+    parMoves: item.parMoves,
+    targetSheets: item.targetSheets,
+    initialSheets: item.initialSheets,
+  };
+}
+
 export const VellumApp: React.FC = () => {
-  const [playMode, setPlayMode] = useState<PlayMode>('studio');
+  // Support shared playable ?box=... Reddit challenge links right on mount!
+  const urlSharedPuzzle = useMemo<CommunityPuzzleItem | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const boxCode = params.get('box');
+    if (!boxCode) return null;
+    const decoded = decodeShadowboxCode(boxCode);
+    if (!decoded) return null;
+    const check = validateCustomShadowbox(decoded);
+    if (!check.valid) return null;
+    return {
+      id: `shared-${boxCode.slice(0, 10)}`,
+      title: params.get('title') || 'Shared Shadowbox',
+      author: params.get('by') || 'redditor',
+      targetSheets: decoded,
+      initialSheets: scrambleCustomShadowbox(decoded, boxCode),
+      allowFlip: check.allowFlip,
+      allowInvert: check.allowInvert,
+      parMoves: check.parMoves,
+      attempts: 1,
+      solves: 1,
+      upvotes: 1,
+      createdAt: 0,
+      shareCode: boxCode,
+    };
+  }, []);
+
+  // Default to Daily #XXX for Reddit's Game of the Day Hackathon (unless opened via ?box= share link)
+  const [playMode, setPlayMode] = useState<PlayMode>(() =>
+    urlSharedPuzzle ? 'community' : 'daily'
+  );
   const [dayKey, setDayKey] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('day') || getTodayUtcDayKey();
@@ -94,12 +157,25 @@ export const VellumApp: React.FC = () => {
   const dailyStages = useMemo(() => getDailyShadowboxes(dayKey), [dayKey]);
   const studioStages = useMemo(() => getStudioSeriesLevels(), []);
 
+  const [communityList, setCommunityList] = useState<CommunityPuzzleItem[]>(() => {
+    const seeded = buildCuratedCommunityPuzzles();
+    return urlSharedPuzzle ? [urlSharedPuzzle, ...seeded] : seeded;
+  });
+  const communityLevels = useMemo(
+    () => communityList.map((item, idx) => communityToLevel(item, idx)),
+    [communityList]
+  );
+
   const [dailyIdx, setDailyIdx] = useState<StageTier>(0);
   const [studioIdx, setStudioIdx] = useState<number>(0);
+  const [communityIdx, setCommunityIdx] = useState<number>(0);
 
-  const activeStages = playMode === 'daily' ? dailyStages : studioStages;
-  const activeStageIndex = playMode === 'daily' ? dailyIdx : studioIdx;
+  const activeStages =
+    playMode === 'daily' ? dailyStages : playMode === 'studio' ? studioStages : communityLevels;
+  const activeStageIndex =
+    playMode === 'daily' ? dailyIdx : playMode === 'studio' ? studioIdx : communityIdx;
   const currentLevel: ShadowboxLevel = activeStages[activeStageIndex] ?? activeStages[0]!;
+  const activeCommunityItem = playMode === 'community' ? communityList[communityIdx] ?? null : null;
 
   const [sheets, setSheets] = useState<PaperSheet[]>(() =>
     currentLevel.initialSheets.map((s) => ({ ...s }))
@@ -108,14 +184,15 @@ export const VellumApp: React.FC = () => {
   const [movesUsed, setMovesUsed] = useState(0);
   const [slidePulse, setSlidePulse] = useState(0);
   const [lastChangedSheetId, setLastChangedSheetId] = useState<string | null>(null);
+  const [lastAnimKind, setLastAnimKind] = useState<SheetAnimKind>('reorder');
   const [hoveredSheetId, setHoveredSheetId] = useState<string | null>(null);
   const [showCompare, setShowCompare] = useState(false);
   const [swapColorSourceId, setSwapColorSourceId] = useState<string | null>(null);
   const [dragSheetIdx, setDragSheetIdx] = useState<number | null>(null);
   const [hintBanner, setHintBanner] = useState<string | null>(null);
   const [highlightedSheetId, setHighlightedSheetId] = useState<string | null>(null);
+  const [statusToast, setStatusToast] = useState<string | null>(null);
 
-  // Layer-by-layer victory assembly replay (`null` = show all sheets, `1..N` = animating stack!)
   const [replayVisibleCount, setReplayVisibleCount] = useState<number | null>(null);
 
   const [muted, setMuted] = useState<boolean>(() => isSoundMuted());
@@ -136,12 +213,15 @@ export const VellumApp: React.FC = () => {
   const [studioProgress, setStudioProgress] = useState<StudioSeriesProgress>(() =>
     loadStudioSeriesProgress()
   );
-  const [community, setCommunity] = useState<SharedShadowboxWork[]>([]);
+  const [communityProgress, setCommunityProgress] = useState<CommunityPlayerProgress>(() =>
+    loadCommunityPlayerProgress()
+  );
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
   const [percentile, setPercentile] = useState<number | null>(null);
 
   const [showReport, setShowReport] = useState(false);
   const [showGallery, setShowGallery] = useState(false);
+  const [showComposer, setShowComposer] = useState(false);
   const [shareToast, setShareToast] = useState<string | null>(null);
 
   const celebratedLevelRef = useRef<string | null>(null);
@@ -157,35 +237,59 @@ export const VellumApp: React.FC = () => {
   );
   const solved = diff.exactMatch;
 
-  // Hydrate daily state from API / localStorage
+  // Hydrate daily state & community shadowboxes from API / localStorage
   useEffect(() => {
     let cancelled = false;
     void fetchGameState(dayKey).then((res) => {
       if (cancelled) return;
       setPlayer(res.player);
       setDailyProgress(res.progress);
-      setCommunity(res.communityWorks);
       setLeaderboard(res.leaderboard);
+      setCommunityList((prev) => {
+        const merged = urlSharedPuzzle
+          ? [urlSharedPuzzle, ...res.communityPuzzles.filter((p) => p.id !== urlSharedPuzzle.id)]
+          : res.communityPuzzles;
+        return merged.length > 0 ? merged : prev;
+      });
+
+      // If starting fresh in daily mode on Stage 0 and it was already solved today, restore cleanly
+      if (!urlSharedPuzzle && res.progress.stageSolvedSheets[0]) {
+        const st0 = getDailyShadowboxes(dayKey)[0]!;
+        const saved0 = res.progress.stageSolvedSheets[0];
+        if (saved0.length === st0.targetSheets.length) {
+          celebratedLevelRef.current = st0.id;
+          setSheets(saved0.map((s) => ({ ...s })));
+          setMovesUsed(res.progress.stageMoves[0] ?? st0.parMoves);
+        }
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [dayKey]);
+  }, [dayKey, urlSharedPuzzle]);
 
   const loadLevel = useCallback(
     (targetMode: PlayMode, idx: number, forceFresh = false) => {
-      const list = targetMode === 'daily' ? dailyStages : studioStages;
+      const list =
+        targetMode === 'daily'
+          ? dailyStages
+          : targetMode === 'studio'
+            ? studioStages
+            : communityLevels;
       const lvl = list[idx] ?? list[0]!;
       const saved =
         !forceFresh
           ? targetMode === 'daily'
             ? dailyProgress.stageSolvedSheets[idx]
-            : studioProgress.solvedSheets[idx]
+            : targetMode === 'studio'
+              ? studioProgress.solvedSheets[idx]
+              : null
           : null;
 
       setPlayMode(targetMode);
       if (targetMode === 'daily') setDailyIdx(idx as StageTier);
-      else setStudioIdx(idx);
+      else if (targetMode === 'studio') setStudioIdx(idx);
+      else setCommunityIdx(idx);
 
       setUndoStack([]);
       setShowCompare(false);
@@ -208,26 +312,29 @@ export const VellumApp: React.FC = () => {
         setMovesUsed(0);
       }
     },
-    [dailyStages, studioStages, dailyProgress, studioProgress]
+    [dailyStages, studioStages, communityLevels, dailyProgress, studioProgress]
   );
 
-  const handleChangeDay = useCallback((deltaDays: number) => {
-    const nextDay = shiftDayKey(dayKey, deltaDays);
-    const st0 = getDailyShadowboxes(nextDay)[0]!;
-    setDayKey(nextDay);
-    setPlayMode('daily');
-    setDailyIdx(0);
-    celebratedLevelRef.current = null;
-    setSheets(st0.initialSheets.map((s) => ({ ...s })));
-    setUndoStack([]);
-    setMovesUsed(0);
-    setShowCompare(false);
-    setSwapColorSourceId(null);
-    setHintBanner(null);
-    setHighlightedSheetId(null);
-    setHoveredSheetId(null);
-    setReplayVisibleCount(null);
-  }, [dayKey]);
+  const handleChangeDay = useCallback(
+    (deltaDays: number) => {
+      const nextDay = shiftDayKey(dayKey, deltaDays);
+      const st0 = getDailyShadowboxes(nextDay)[0]!;
+      setDayKey(nextDay);
+      setPlayMode('daily');
+      setDailyIdx(0);
+      celebratedLevelRef.current = null;
+      setSheets(st0.initialSheets.map((s) => ({ ...s })));
+      setUndoStack([]);
+      setMovesUsed(0);
+      setShowCompare(false);
+      setSwapColorSourceId(null);
+      setHintBanner(null);
+      setHighlightedSheetId(null);
+      setHoveredSheetId(null);
+      setReplayVisibleCount(null);
+    },
+    [dayKey]
+  );
 
   const handleVictorySolved = useCallback(
     (finalSheets: PaperSheet[], finalMoves: number) => {
@@ -244,6 +351,24 @@ export const VellumApp: React.FC = () => {
       if (currentLevel.mode === 'studio') {
         const updated = saveStudioStageProgress(currentLevel.stageIndex, finalMoves, snapshot);
         setStudioProgress(updated);
+        return;
+      }
+
+      if (currentLevel.mode === 'community') {
+        setCommunityList((prev) =>
+          prev.map((item) =>
+            item.id === currentLevel.id
+              ? { ...item, attempts: item.attempts + 1, solves: item.solves + 1 }
+              : item
+          )
+        );
+        setCommunityProgress((prev) => {
+          if (prev.solvedIds.includes(currentLevel.id)) return prev;
+          const next = { ...prev, solvedIds: [...prev.solvedIds, currentLevel.id] };
+          saveCommunityPlayerProgress(next);
+          return next;
+        });
+        void recordCommunitySolve(currentLevel.id);
         return;
       }
 
@@ -285,8 +410,6 @@ export const VellumApp: React.FC = () => {
         movesUsed: finalMoves,
         parMoves: currentLevel.parMoves,
         sheets: snapshot,
-      }).then((res) => {
-        setCommunity((prev) => [res.work, ...prev.filter((x) => x.id !== res.work.id)].slice(0, 12));
       });
     },
     [currentLevel, dayKey, dailyStages]
@@ -303,6 +426,7 @@ export const VellumApp: React.FC = () => {
       const nextCount = replayVisibleCount + 1;
       setReplayVisibleCount(nextCount);
       setLastChangedSheetId(sheets[nextCount - 1]?.id ?? null);
+      setLastAnimKind('reorder');
       setSlidePulse((p) => p + 1);
       playVellumSlide(0.95 + nextCount * 0.08);
     }, 680);
@@ -313,7 +437,7 @@ export const VellumApp: React.FC = () => {
     (
       changedId: string,
       updater: (prev: PaperSheet[]) => PaperSheet[],
-      sound: 'turn' | 'reorder' | 'invert'
+      animKind: SheetAnimKind
     ) => {
       if (solved) return;
       const nextSheets = updater(sheets);
@@ -322,6 +446,7 @@ export const VellumApp: React.FC = () => {
       setSheets(nextSheets);
       setMovesUsed(nextMoves);
       setLastChangedSheetId(changedId);
+      setLastAnimKind(animKind);
       setSlidePulse((p) => p + 1);
       setHintBanner(null);
       setHighlightedSheetId(null);
@@ -329,10 +454,12 @@ export const VellumApp: React.FC = () => {
       const nextDiff = compareShadowboxGrids(targetGrid, compositeShadowboxGrid(nextSheets));
       if (nextDiff.exactMatch) {
         handleVictorySolved(nextSheets, nextMoves);
-      } else if (sound === 'turn') {
+      } else if (animKind === 'rotate') {
         playSheetTurn(560);
-      } else if (sound === 'invert') {
-        playSheetTurn(720);
+      } else if (animKind === 'flip') {
+        playSheetTurn(640);
+      } else if (animKind === 'invert') {
+        playSheetTurn(730);
       } else {
         playDepthReorder();
       }
@@ -347,6 +474,7 @@ export const VellumApp: React.FC = () => {
     setSheets(previous);
     setMovesUsed((m) => Math.max(0, m - 1));
     setLastChangedSheetId(null);
+    setLastAnimKind('reorder');
     setSlidePulse((p) => p + 1);
     setSwapColorSourceId(null);
     playVellumSlide(0.85);
@@ -360,7 +488,7 @@ export const VellumApp: React.FC = () => {
           prev.map((s) =>
             s.id === sheetId ? { ...s, rotation: ((s.rotation + 1) % 4) as RotationSteps } : s
           ),
-        'turn'
+        'rotate'
       );
     },
     [applySheetChange]
@@ -372,7 +500,7 @@ export const VellumApp: React.FC = () => {
       applySheetChange(
         sheetId,
         (prev) => prev.map((s) => (s.id === sheetId ? { ...s, flipped: !s.flipped } : s)),
-        'turn'
+        'flip'
       );
     },
     [currentLevel.allowFlip, applySheetChange]
@@ -479,14 +607,14 @@ export const VellumApp: React.FC = () => {
           hint.sheetId,
           (prev) =>
             prev.map((s) => (s.id === hint.sheetId ? { ...s, flipped: hint.targetFlipped } : s)),
-          'turn'
+          'flip'
         );
       } else if (hint.action === 'rotate') {
         applySheetChange(
           hint.sheetId,
           (prev) =>
             prev.map((s) => (s.id === hint.sheetId ? { ...s, rotation: hint.targetRotation } : s)),
-          'turn'
+          'rotate'
         );
       } else if (hint.action === 'reorder') {
         const curIdx = sheets.findIndex((s) => s.id === hint.sheetId);
@@ -499,10 +627,42 @@ export const VellumApp: React.FC = () => {
     setHintBanner(hint.message);
   };
 
-  // Keyboard shortcuts: Hold Space for Diff Compare, Ctrl+Z / Z for Undo
+  const handlePublishCommunity = async (title: string, targetSheets: PaperSheet[]) => {
+    const res = await publishCommunityPuzzle({ title, targetSheets, postComment: true });
+    if (res.ok) {
+      setCommunityList((prev) => [res.puzzle, ...prev]);
+      setPlayMode('community');
+      setCommunityIdx(0);
+      celebratedLevelRef.current = null;
+      setSheets(res.puzzle.initialSheets.map((s) => ({ ...s })));
+      setUndoStack([]);
+      setMovesUsed(0);
+      setShowCompare(false);
+      setStatusToast(res.message);
+      window.setTimeout(() => setStatusToast(null), 3200);
+    }
+  };
+
+  const handleUpvoteActiveCommunity = () => {
+    if (!activeCommunityItem) return;
+    if (communityProgress.upvotedIds.includes(activeCommunityItem.id)) return;
+    setCommunityList((prev) =>
+      prev.map((item) =>
+        item.id === activeCommunityItem.id ? { ...item, upvotes: item.upvotes + 1 } : item
+      )
+    );
+    setCommunityProgress((prev) => {
+      const next = { ...prev, upvotedIds: [...prev.upvotedIds, activeCommunityItem.id] };
+      saveCommunityPlayerProgress(next);
+      return next;
+    });
+    void upvoteCommunityPuzzle(activeCommunityItem.id);
+    playSheetTurn(760);
+  };
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (showReport || showGallery) return;
+      if (showReport || showGallery || showComposer) return;
       if ((e.ctrlKey || e.metaKey || !e.altKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         handleUndo();
@@ -511,7 +671,7 @@ export const VellumApp: React.FC = () => {
       if (e.code === 'Space' && !e.repeat) {
         e.preventDefault();
         if (solved) {
-          const maxCount = playMode === 'daily' ? DAILY_STAGE_COUNT : STUDIO_SERIES_COUNT;
+          const maxCount = activeStages.length;
           if (activeStageIndex < maxCount - 1) {
             loadLevel(playMode, activeStageIndex + 1);
           } else {
@@ -533,7 +693,17 @@ export const VellumApp: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [showReport, showGallery, solved, playMode, activeStageIndex, loadLevel, handleUndo]);
+  }, [
+    showReport,
+    showGallery,
+    showComposer,
+    solved,
+    playMode,
+    activeStages.length,
+    activeStageIndex,
+    loadLevel,
+    handleUndo,
+  ]);
 
   const handleShareDaily = async () => {
     const res = await shareShadowboxFolio({
@@ -551,18 +721,32 @@ export const VellumApp: React.FC = () => {
   const displayedStudioSheets =
     replayVisibleCount !== null ? sheets.slice(0, replayVisibleCount) : sheets;
 
+  const showOnboardingTip =
+    playMode === 'daily' && dailyIdx === 0 && movesUsed === 0 && !solved && !hintBanner;
+
   return (
     <div className="atelier-desk flex h-dvh w-full flex-col items-center justify-between overflow-hidden px-3 py-2 sm:px-6 sm:py-3.5">
-      <div className="flex h-full w-full max-w-[820px] flex-col justify-between gap-1.5 sm:gap-2.5">
-        {/* 1. Museum Editorial Header (Zero-overflow on 390px mobile, 714px tablet & 1280px desktop) */}
+      <div className="flex h-full w-full max-w-[840px] flex-col justify-between gap-1.5 sm:gap-2.5">
+        {/* 1. Museum Editorial Header (Zero-overflow on 390px, 714px, 1280px!) */}
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 md:flex-nowrap">
           <div className="order-1 flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-            <h1 className="font-editorial text-lg leading-none font-semibold tracking-[0.06em] text-[#1e1b18] uppercase sm:text-[26px]">
+            <h1 className="font-editorial text-lg leading-none font-semibold tracking-[0.06em] text-[#1e1b18] uppercase sm:text-[25px]">
               VELLUM
             </h1>
 
-            {/* Mode Toggle Pill: Studio 18 <-> Daily #018 */}
+            {/* 3-Tab Mode Pill: Daily #018 | Studio 18 | Community */}
             <div className="num-tabular flex shrink-0 items-center rounded-full border border-[#3a2e1e]/20 bg-[#e6dfd1]/85 p-0.5 text-[10px] font-bold sm:text-[11px]">
+              <button
+                type="button"
+                onClick={() => loadLevel('daily', dailyIdx)}
+                className={`rounded-full px-2 py-0.5 transition-colors ${
+                  playMode === 'daily'
+                    ? 'bg-[#1e1b18] text-[#f6f1e6]'
+                    : 'text-[#5b5349] hover:text-[#1e1b18]'
+                }`}
+              >
+                Daily #{String(dayNumber).padStart(3, '0')}
+              </button>
               <button
                 type="button"
                 onClick={() => loadLevel('studio', studioIdx)}
@@ -576,19 +760,19 @@ export const VellumApp: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => loadLevel('daily', dailyIdx)}
+                onClick={() => loadLevel('community', communityIdx)}
                 className={`rounded-full px-2 py-0.5 transition-colors ${
-                  playMode === 'daily'
+                  playMode === 'community'
                     ? 'bg-[#1e1b18] text-[#f6f1e6]'
                     : 'text-[#5b5349] hover:text-[#1e1b18]'
                 }`}
               >
-                Daily #{String(dayNumber).padStart(3, '0')}
+                Community
               </button>
             </div>
           </div>
 
-          {/* Center Stage Navigator: 6 Daily circles OR Chapter + 6 Studio circles */}
+          {/* Center Navigator: Daily 6 OR Studio Chapters OR Community Browser + Compose CTA */}
           <nav className="num-tabular order-3 flex w-full shrink-0 items-center justify-center gap-1 md:order-2 md:w-auto md:gap-1.5">
             {playMode === 'daily' ? (
               <>
@@ -635,13 +819,11 @@ export const VellumApp: React.FC = () => {
                   <CaretRight size={12} weight="bold" />
                 </button>
               </>
-            ) : (
+            ) : playMode === 'studio' ? (
               <>
                 <button
                   type="button"
-                  onClick={() =>
-                    loadLevel('studio', ((currentStudioChapter + 2) % 3) * 6)
-                  }
+                  onClick={() => loadLevel('studio', ((currentStudioChapter + 2) % 3) * 6)}
                   className="flex h-6 w-6 items-center justify-center rounded-full text-[#4d463c] hover:bg-[#1e1b18]/8"
                   title="Previous chapter"
                   aria-label="Previous chapter"
@@ -676,9 +858,7 @@ export const VellumApp: React.FC = () => {
                 })}
                 <button
                   type="button"
-                  onClick={() =>
-                    loadLevel('studio', ((currentStudioChapter + 1) % 3) * 6)
-                  }
+                  onClick={() => loadLevel('studio', ((currentStudioChapter + 1) % 3) * 6)}
                   className="flex h-6 w-6 items-center justify-center rounded-full text-[#4d463c] hover:bg-[#1e1b18]/8"
                   title="Next chapter"
                   aria-label="Next chapter"
@@ -686,10 +866,47 @@ export const VellumApp: React.FC = () => {
                   <CaretRight size={12} weight="bold" />
                 </button>
               </>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    loadLevel(
+                      'community',
+                      (communityIdx - 1 + communityLevels.length) % communityLevels.length
+                    )
+                  }
+                  className="craft-btn flex h-7 w-7 items-center justify-center rounded-full"
+                  aria-label="Previous community shadowbox"
+                >
+                  <CaretLeft size={12} weight="bold" />
+                </button>
+                <span className="rounded-full border border-[#3a2e1e]/15 bg-[#f7f3ea] px-2.5 py-1 text-[11px] font-bold text-[#1e1b18]">
+                  {communityIdx + 1}/{communityLevels.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    loadLevel('community', (communityIdx + 1) % communityLevels.length)
+                  }
+                  className="craft-btn flex h-7 w-7 items-center justify-center rounded-full"
+                  aria-label="Next community shadowbox"
+                >
+                  <CaretRight size={12} weight="bold" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowComposer(true)}
+                  className="craft-btn-ink flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold"
+                >
+                  <Plus size={12} weight="bold" />
+                  <span>Compose</span>
+                </button>
+              </div>
             )}
           </nav>
 
-          {/* Right Minimal Circular Atelier Icons (Compare, Undo, Gallery, Report, Mute) */}
+          {/* Right Circular Atelier Icons (Compare, Undo, Gallery, Report, Mute) */}
           <div className="order-2 flex shrink-0 items-center gap-1 md:order-3 md:gap-1.5">
             <button
               type="button"
@@ -721,7 +938,7 @@ export const VellumApp: React.FC = () => {
               type="button"
               onClick={() => setShowGallery(true)}
               className="flex h-7 w-7 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] transition-colors hover:bg-[#1e1b18]/8 sm:h-8 sm:w-8"
-              title="All 18 Studio & Daily Shadowboxes"
+              title="Browse All Shadowboxes & Create"
               aria-label="Shadowbox Catalog"
             >
               <SquaresFour size={14} weight="bold" />
@@ -755,14 +972,15 @@ export const VellumApp: React.FC = () => {
 
         {/* 2. Twin Pale-Ash Museum Shadowboxes */}
         <main className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 sm:gap-2">
-          {/* Stage Descriptor + Mechanic Badges */}
           <div className="flex w-full max-w-[740px] items-center justify-between gap-2 px-0.5">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <span className="font-bold tracking-[0.12em] text-[#6e665b] uppercase">
-                  {currentLevel.chapterLabel
-                    ? `${currentLevel.chapterLabel} · #${String(activeStageIndex + 1).padStart(2, '0')}`
-                    : `Daily ${activeStageIndex + 1}`}
+                  {playMode === 'community'
+                    ? 'Community'
+                    : currentLevel.chapterLabel
+                      ? `${currentLevel.chapterLabel} · #${String(activeStageIndex + 1).padStart(2, '0')}`
+                      : `Daily ${activeStageIndex + 1}`}
                 </span>
                 <span className="text-[#b6ad9f]">·</span>
                 <span className="font-bold text-[#1e1b18]">{currentLevel.stageName}</span>
@@ -783,22 +1001,45 @@ export const VellumApp: React.FC = () => {
                 )}
               </div>
               <p className="truncate text-[11px] text-[#6e665b]">
-                {hintBanner
-                  ? `Hint: ${hintBanner} (tap Apply Hint)`
-                  : swapColorSourceId
-                    ? 'Tap a second pigment pill below to swap their paper materials'
-                    : currentLevel.subtitle}
+                {statusToast
+                  ? statusToast
+                  : hintBanner
+                    ? `Hint: ${hintBanner} (tap Apply Hint)`
+                    : swapColorSourceId
+                      ? 'Tap a second pigment pill below to swap their paper materials'
+                      : currentLevel.subtitle}
               </p>
             </div>
 
             <div className="num-tabular flex shrink-0 items-center gap-2 text-[11px] font-semibold text-[#5a5349]">
+              {activeCommunityItem && (
+                <button
+                  type="button"
+                  onClick={handleUpvoteActiveCommunity}
+                  className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold transition-colors ${
+                    communityProgress.upvotedIds.includes(activeCommunityItem.id)
+                      ? 'border-[#e04231]/40 bg-[#e04231]/12 text-[#c23323]'
+                      : 'border-[#3a2e1e]/18 bg-[#f7f3ea] text-[#3a342c] hover:border-[#e04231]/45'
+                  }`}
+                  title="Upvote this Redditor's shadowbox"
+                >
+                  <Heart
+                    size={12}
+                    weight={
+                      communityProgress.upvotedIds.includes(activeCommunityItem.id)
+                        ? 'fill'
+                        : 'regular'
+                    }
+                  />
+                  <span>{activeCommunityItem.upvotes}</span>
+                </button>
+              )}
               <span>
                 Moves {movesUsed}/{currentLevel.parMoves}
               </span>
             </div>
           </div>
 
-          {/* Two Side-by-Side Ash-Wood Shadowboxes */}
           <div className="grid w-full max-w-[740px] grid-cols-2 gap-3 sm:gap-7">
             <div className="flex flex-col items-center gap-1 sm:gap-1.5">
               <div className="text-[10px] font-bold tracking-[0.16em] text-[#3a342c] uppercase sm:text-[11px]">
@@ -832,7 +1073,11 @@ export const VellumApp: React.FC = () => {
                   hoveredSheetId={hoveredSheetId}
                   slidePulse={slidePulse}
                   lastChangedSheetId={lastChangedSheetId}
+                  lastAnimKind={lastAnimKind}
                   solved={solved}
+                  interactive
+                  onClickSheet={handleRotateSheet}
+                  onHoverSheet={setHoveredSheetId}
                   ariaLabel={`Studio Shadowbox ${diff.matchPercent}% Match`}
                 />
               </div>
@@ -840,7 +1085,7 @@ export const VellumApp: React.FC = () => {
           </div>
         </main>
 
-        {/* 3. Bottom Framed "PAPER SHEETS · BACK → FRONT" Tray (Aligned 1:1 to 740px!) */}
+        {/* 3. Bottom Framed "PAPER SHEETS · BACK → FRONT" Tray */}
         <footer className="relative mx-auto w-full max-w-[740px] shrink-0 pt-1.5 sm:pt-2">
           {solved ? (
             <div className="atelier-card flex flex-col items-center justify-between gap-2.5 rounded-2xl px-4 py-3 sm:flex-row sm:px-5">
@@ -866,6 +1111,7 @@ export const VellumApp: React.FC = () => {
                   onClick={() => {
                     setReplayVisibleCount(1);
                     setLastChangedSheetId(sheets[0]?.id ?? null);
+                    setLastAnimKind('reorder');
                     setSlidePulse((p) => p + 1);
                     playVellumSlide(0.95);
                   }}
@@ -886,8 +1132,7 @@ export const VellumApp: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
-                    const maxCount = playMode === 'daily' ? DAILY_STAGE_COUNT : STUDIO_SERIES_COUNT;
-                    if (activeStageIndex < maxCount - 1) {
+                    if (activeStageIndex < activeStages.length - 1) {
                       loadLevel(playMode, activeStageIndex + 1);
                     } else {
                       setShowReport(true);
@@ -896,8 +1141,7 @@ export const VellumApp: React.FC = () => {
                   className="craft-btn-ink flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold sm:flex-initial"
                 >
                   <span>
-                    {activeStageIndex <
-                    (playMode === 'daily' ? DAILY_STAGE_COUNT : STUDIO_SERIES_COUNT) - 1
+                    {activeStageIndex < activeStages.length - 1
                       ? `Next: ${activeStages[activeStageIndex + 1]!.stageName}`
                       : 'View Folio'}
                   </span>
@@ -925,6 +1169,7 @@ export const VellumApp: React.FC = () => {
                 {sheets.map((sheet, idx) => {
                   const isCutout = sheet.material === 'cutout';
                   const isHighlighted = highlightedSheetId === sheet.id;
+                  const isHoveredOnBox = hoveredSheetId === sheet.id;
                   const isSwapSelected = swapColorSourceId === sheet.id;
                   const fillHex = getPigmentHex(sheet.pigment, sheet.material);
 
@@ -954,10 +1199,11 @@ export const VellumApp: React.FC = () => {
                           ? 'ring-2 ring-[#1d55ca] ring-offset-1 ring-offset-[#ece7dc]'
                           : isSwapSelected
                             ? 'ring-2 ring-[#e04231] ring-offset-1 ring-offset-[#ece7dc]'
-                            : 'hover:border-[#1e1b18]/50'
+                            : isHoveredOnBox
+                              ? 'border-[#1e1b18]/65 ring-1 ring-[#1e1b18]/35'
+                              : 'hover:border-[#1e1b18]/50'
                       }`}
                     >
-                      {/* Top Row: Sheet Index + Depth Reorder Arrows (Never overflows at any width!) */}
                       <div className="flex items-center justify-between gap-0.5">
                         <span className="num-tabular text-[10px] font-bold text-[#2b2620] sm:text-xs">
                           0{idx + 1}
@@ -988,7 +1234,7 @@ export const VellumApp: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Middle Row: Colored Cut-Paper Thumbnail + Right-Edge Vertical Micro-Toolbar (1:1 with Vellum Mockup!) */}
+                      {/* Middle Row: Colored Cut-Paper Silhouette + Vertical Micro-Toolbar */}
                       <div className="my-0.5 flex items-center justify-between gap-1 sm:my-1">
                         <button
                           type="button"
@@ -1030,7 +1276,6 @@ export const VellumApp: React.FC = () => {
                           </svg>
                         </button>
 
-                        {/* Crisp Right-Edge Vertical Action Column (Rotate / Flip / Invert) */}
                         <div className="flex shrink-0 flex-col items-center gap-0.5">
                           <button
                             type="button"
@@ -1076,7 +1321,7 @@ export const VellumApp: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Bottom Material & Pigment Pill */}
+                      {/* Bottom Material & Pigment Pill with Clear Optical Icon Cue */}
                       <button
                         type="button"
                         onClick={() => {
@@ -1094,17 +1339,21 @@ export const VellumApp: React.FC = () => {
                             : 'border-[#1e1b18]/18 bg-[#faf6ee]/80 text-[#2b2620]'
                         }`}
                         title={
-                          currentLevel.allowColorSwap
-                            ? 'Tap to swap paper pigment with another sheet'
-                            : getMaterialLabel(sheet.pigment, sheet.material)
+                          sheet.material === 'vellum'
+                            ? 'Translucent Vellum — blends colors with sheets below'
+                            : sheet.material === 'card'
+                              ? 'Opaque Cardstock — covers sheets below & casts shadow'
+                              : 'Cream Cutout — carves negative space back to cream matboard'
                         }
                       >
                         <span
-                          className="h-2 w-2 shrink-0 rounded-full border border-[#1e1b18]/25 sm:h-2.5 sm:w-2.5"
+                          className={`h-2 w-2 shrink-0 border border-[#1e1b18]/30 sm:h-2.5 sm:w-2.5 ${
+                            sheet.material === 'card' ? 'rounded-[2px]' : 'rounded-full'
+                          }`}
                           style={{
                             background:
                               sheet.material === 'vellum'
-                                ? `linear-gradient(135deg, ${fillHex} 55%, rgba(255,255,255,0.6) 100%)`
+                                ? `linear-gradient(135deg, ${fillHex} 52%, rgba(255,255,255,0.65) 100%)`
                                 : fillHex,
                           }}
                         />
@@ -1120,10 +1369,12 @@ export const VellumApp: React.FC = () => {
                 })}
               </div>
 
-              {/* Bottom Studio Controls Strip */}
+              {/* Bottom Studio Controls Strip + Zero-Friction 3-Second Onboarding Tip */}
               <div className="mt-2 flex items-center justify-between gap-2 px-0.5 text-[11px] text-[#6e665b]">
                 <span className="truncate">
-                  Hover card to locate · Tap shape to rotate · Drag or ‹ › for depth
+                  {showOnboardingTip
+                    ? 'Vellum blends colors · Card covers & casts shadow · Click directly on Studio Box or cards to turn!'
+                    : 'Click directly on Studio Box to turn top sheet · Drag cards or ‹ › to change depth'}
                 </span>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
@@ -1151,7 +1402,7 @@ export const VellumApp: React.FC = () => {
         </footer>
       </div>
 
-      {/* Full Exhibition Catalog Modal (Browse All 18 Studio Series + Today's 6 Daily Shadowboxes!) */}
+      {/* Exhibition Catalog Modal (Daily 6 + Community Exhibition + 18 Studio Works + Compose CTA) */}
       {showGallery && (
         <div
           className="fixed inset-0 z-40 flex items-center justify-center bg-[#181511]/45 p-3 backdrop-blur-[2px]"
@@ -1173,19 +1424,120 @@ export const VellumApp: React.FC = () => {
               <X size={15} weight="bold" />
             </button>
 
-            <div className="text-[11px] font-bold tracking-[0.14em] text-[#6e665b] uppercase">
-              Atelier Catalog · 18 Curated Works + Daily #{String(dayNumber).padStart(3, '0')}
-            </div>
-            <h2 className="font-editorial mt-0.5 text-2xl font-semibold text-[#1e1b18]">
-              Studio Exhibition Series
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 pr-10">
+              <div>
+                <div className="text-[11px] font-bold tracking-[0.14em] text-[#6e665b] uppercase">
+                  Atelier Catalog · Daily, Community &amp; 18 Curated Works
+                </div>
+                <h2 className="font-editorial mt-0.5 text-2xl font-semibold text-[#1e1b18]">
+                  Exhibition Archive
+                </h2>
+              </div>
 
+              <button
+                type="button"
+                onClick={() => {
+                  setShowGallery(false);
+                  setShowComposer(true);
+                }}
+                className="craft-btn-ink flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold"
+              >
+                <Plus size={13} weight="bold" />
+                <span>Compose Shadowbox</span>
+              </button>
+            </div>
+
+            {/* Community Exhibition (Redditors' Playable Creations!) */}
+            <div className="mt-4">
+              <div className="mb-2 flex items-center justify-between border-b border-[#3a2e1e]/12 pb-1 text-xs font-bold tracking-wider text-[#5a5349] uppercase">
+                <span>Community Exhibition ({communityList.length})</span>
+                <span className="text-[11px] font-medium">Crafted by Redditors</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {communityList.slice(0, 6).map((item, idx) => {
+                  const done = communityProgress.solvedIds.includes(item.id);
+                  const rate = Math.round((item.solves / Math.max(1, item.attempts)) * 100);
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setShowGallery(false);
+                        loadLevel('community', idx);
+                      }}
+                      className="flex items-center gap-2.5 rounded-xl border border-[#3a2e1e]/12 bg-[#faf6ee] p-2 text-left transition-all hover:border-[#1e1b18]/45"
+                    >
+                      <div className="w-14 shrink-0">
+                        <ShadowboxCanvas
+                          sheets={item.targetSheets}
+                          ariaLabel={`Community work ${item.title}`}
+                        />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1 text-xs font-bold text-[#1e1b18]">
+                          <span className="truncate">{item.title}</span>
+                          {done && <Check size={12} weight="bold" className="shrink-0 text-[#148052]" />}
+                        </div>
+                        <div className="truncate text-[10.5px] text-[#6e665b]">u/{item.author}</div>
+                        <div className="num-tabular mt-1 flex items-center gap-2 text-[10px] font-semibold text-[#5a5349]">
+                          <span>{rate}% solved</span>
+                          <span>♥ {item.upvotes}</span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Today's 6 Daily Shadowboxes */}
+            <div className="mt-4">
+              <div className="mb-2 flex items-center justify-between border-b border-[#3a2e1e]/12 pb-1 text-xs font-bold tracking-wider text-[#5a5349] uppercase">
+                <span>Daily #{String(dayNumber).padStart(3, '0')} Suite</span>
+                <span className="num-tabular text-[11px] font-medium">
+                  {dailyProgress.completedStages.filter(Boolean).length}/6
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-6">
+                {dailyStages.map((st, idx) => {
+                  const done = dailyProgress.completedStages[idx];
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => {
+                        setShowGallery(false);
+                        loadLevel('daily', idx);
+                      }}
+                      className="flex flex-col items-start rounded-xl border border-[#3a2e1e]/12 bg-[#faf6ee] p-1.5 text-left transition-all hover:border-[#1e1b18]/45"
+                    >
+                      <div className="w-full">
+                        <ShadowboxCanvas
+                          sheets={st.targetSheets}
+                          ariaLabel={`Daily ${idx + 1} ${st.stageName}`}
+                        />
+                      </div>
+                      <div className="mt-1.5 flex w-full items-center justify-between text-[10px] font-bold text-[#1e1b18]">
+                        <span className="truncate">
+                          D{idx + 1} {st.stageName}
+                        </span>
+                        {done && <Check size={11} weight="bold" className="shrink-0 text-[#148052]" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 18 Curated Studio Series */}
             {STUDIO_CHAPTERS.map((chap) => (
               <div key={chap.label} className="mt-4">
                 <div className="mb-2 flex items-center justify-between border-b border-[#3a2e1e]/12 pb-1 text-xs font-bold tracking-wider text-[#5a5349] uppercase">
-                  <span>{chap.label}</span>
+                  <span>Studio · {chap.label}</span>
                   <span className="num-tabular text-[11px] font-medium">
-                    {studioProgress.completed.slice(chap.start, chap.start + chap.count).filter(Boolean).length}
+                    {studioProgress.completed
+                      .slice(chap.start, chap.start + chap.count)
+                      .filter(Boolean).length}
                     /{chap.count}
                   </span>
                 </div>
@@ -1220,48 +1572,16 @@ export const VellumApp: React.FC = () => {
                 </div>
               </div>
             ))}
-
-            {/* Today's 6 Daily Shadowboxes Section */}
-            <div className="mt-5">
-              <div className="mb-2 flex items-center justify-between border-b border-[#3a2e1e]/12 pb-1 text-xs font-bold tracking-wider text-[#5a5349] uppercase">
-                <span>Daily #{String(dayNumber).padStart(3, '0')} Suite</span>
-                <span className="num-tabular text-[11px] font-medium">
-                  {dailyProgress.completedStages.filter(Boolean).length}/6 · {community.length} shared
-                </span>
-              </div>
-              <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-6">
-                {dailyStages.map((st, idx) => {
-                  const done = dailyProgress.completedStages[idx];
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => {
-                        setShowGallery(false);
-                        loadLevel('daily', idx);
-                      }}
-                      className="flex flex-col items-start rounded-xl border border-[#3a2e1e]/12 bg-[#faf6ee] p-1.5 text-left transition-all hover:border-[#1e1b18]/45"
-                    >
-                      <div className="w-full">
-                        <ShadowboxCanvas
-                          sheets={st.targetSheets}
-                          ariaLabel={`Daily ${idx + 1} ${st.stageName}`}
-                        />
-                      </div>
-                      <div className="mt-1.5 flex w-full items-center justify-between text-[10px] font-bold text-[#1e1b18]">
-                        <span className="truncate">
-                          D{idx + 1} {st.stageName}
-                        </span>
-                        {done && <Check size={11} weight="bold" className="shrink-0 text-[#148052]" />}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
           </div>
         </div>
       )}
+
+      {/* 15-Second Reddit Atelier Creator Modal */}
+      <ComposerModal
+        open={showComposer}
+        onPublish={handlePublishCommunity}
+        onClose={() => setShowComposer(false)}
+      />
 
       {/* Folio Report Modal */}
       <FolioModal

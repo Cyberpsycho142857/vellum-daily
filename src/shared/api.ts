@@ -1,15 +1,20 @@
 import type { PaperSheet, StageTier } from './types.ts';
 
-export type SharedShadowboxWork = {
+export type CommunityPuzzleItem = {
   id: string;
-  dayKey: string;
-  stageIndex: StageTier;
-  username: string;
-  movesUsed: number;
-  parMoves: number;
   title: string;
-  sheets: PaperSheet[];
+  author: string;
+  targetSheets: PaperSheet[];
+  initialSheets: PaperSheet[];
+  allowFlip: boolean;
+  allowInvert: boolean;
+  parMoves: number;
+  attempts: number;
+  solves: number;
+  upvotes: number;
   createdAt: number;
+  /** Optional compact share token for ?box= links & Reddit comments */
+  shareCode: string;
 };
 
 export type LeaderboardRow = {
@@ -42,6 +47,11 @@ export type StudioSeriesProgress = {
   solvedSheets: Array<PaperSheet[] | null>;
 };
 
+export type CommunityPlayerProgress = {
+  solvedIds: string[];
+  upvotedIds: string[];
+};
+
 export type GameStateResponse = {
   dayKey: string;
   dayNumber: number;
@@ -49,7 +59,7 @@ export type GameStateResponse = {
   subredditName: string;
   player: PlayerStats;
   progress: PlayerDailyProgress;
-  communityWorks: SharedShadowboxWork[];
+  communityPuzzles: CommunityPuzzleItem[];
   leaderboard: LeaderboardRow[];
   totalCraftersToday: number;
 };
@@ -64,7 +74,6 @@ export type SaveStageRequest = {
 
 export type SaveStageResponse = {
   ok: boolean;
-  work: SharedShadowboxWork;
 };
 
 export type CompleteDailyRequest = {
@@ -79,6 +88,28 @@ export type CompleteDailyResponse = {
   player: PlayerStats;
   leaderboard: LeaderboardRow[];
   totalCraftersToday: number;
+};
+
+export type PublishCommunityPuzzleRequest = {
+  title: string;
+  targetSheets: PaperSheet[];
+  postComment?: boolean;
+};
+
+export type PublishCommunityPuzzleResponse = {
+  ok: boolean;
+  puzzle: CommunityPuzzleItem;
+  postedToReddit: boolean;
+  message: string;
+};
+
+export type RecordCommunitySolveRequest = {
+  puzzleId: string;
+  solved: boolean;
+};
+
+export type UpvoteCommunityPuzzleRequest = {
+  puzzleId: string;
 };
 
 export type ShareBoxRequest = {

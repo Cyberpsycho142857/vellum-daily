@@ -2,28 +2,29 @@ import React, { useEffect, useRef } from 'react';
 import {
   compositeShadowboxGrid,
   getCutoutSvgPath,
+  hitTestTopSheetAt,
   INVERT_FRAME_SVG,
   VELLUM_PALETTE,
 } from '../../shared/vellumEngine.ts';
-import type { PaperSheet } from '../../shared/types.ts';
+import type { PaperSheet, SheetAnimKind } from '../../shared/types.ts';
 
 type ShadowboxCanvasProps = {
   sheets: readonly PaperSheet[];
-  /** Optional target sheets for Compare overlay + exact mismatch highlight! */
   compareSheets?: readonly PaperSheet[] | null;
   showCompare?: boolean;
-  /** Optional hovered sheet ID to draw a delicate dashed locator outline on Studio Box */
   hoveredSheetId?: string | null;
-  /** Incrementing pulse counter animates the freshly changed sheet sliding softly into the shadowbox */
   slidePulse?: number;
   lastChangedSheetId?: string | null;
+  lastAnimKind?: SheetAnimKind;
   solved?: boolean;
+  interactive?: boolean;
+  onClickSheet?: (sheetId: string) => void;
+  onHoverSheet?: (sheetId: string | null) => void;
   ariaLabel: string;
 };
 
 const RENDER_DIM = 480;
 
-// Fine archival cotton/vellum fiber grain lookup (256x256 deterministic)
 const FIBER_GRAIN = (() => {
   const arr = new Int8Array(256 * 256);
   let seed = 948271;
@@ -43,24 +44,34 @@ const C101 = VELLUM_PALETTE[5].rgb;
 const C110 = VELLUM_PALETTE[6].rgb;
 const C111 = VELLUM_PALETTE[7].rgb;
 
-/**
- * Build a Path2D for a single sheet in `0..dim` pixel coordinates (with exact transform + evenodd invert support).
- */
+type SheetAnimOverride = {
+  sheetId: string;
+  extraDeg: number;
+  scaleXMult: number;
+  scaleUniform: number;
+  shiftX: number;
+  shiftY: number;
+  liftFactor: number;
+};
+
 function buildTransformedSheetPath(
-  ctx: CanvasRenderingContext2D,
   sheet: PaperSheet,
   dim: number,
-  extraOffsetX = 0,
-  extraOffsetY = 0
+  anim: SheetAnimOverride | null = null
 ): { path: Path2D; fillRule: CanvasFillRule } {
   const scale = dim / 240;
-  const rawD = getCutoutSvgPath(sheet.shape);
+  const isAnim = anim !== null && anim.sheetId === sheet.id;
+  const rotDeg = sheet.rotation * 90 + (isAnim ? anim.extraDeg : 0);
+  const flipSign = (sheet.flipped ? -1 : 1) * (isAnim ? anim.scaleXMult : 1);
+  const uScale = isAnim ? anim.scaleUniform : 1;
+  const ox = isAnim ? anim.shiftX : 0;
+  const oy = isAnim ? anim.shiftY : 0;
 
-  // Apply transform on canvas state to create a world-space Path2D via DOMMatrix!
+  const rawD = getCutoutSvgPath(sheet.shape);
   const m = new DOMMatrix()
-    .translate(dim * 0.5 + extraOffsetX, dim * 0.5 + extraOffsetY)
-    .rotate(sheet.rotation * 90)
-    .scale(sheet.flipped ? -scale : scale, scale)
+    .translate(dim * 0.5 + ox, dim * 0.5 + oy)
+    .rotate(rotDeg)
+    .scale(flipSign * scale * uScale, scale * uScale)
     .translate(-120, -120);
 
   const shapePath = new Path2D();
@@ -70,26 +81,21 @@ function buildTransformedSheetPath(
     return { path: shapePath, fillRule: 'nonzero' };
   }
 
-  // Inverted Window Mat: outer inner-cavity mount [14.4..225.6] minus the transformed stencil shape!
-  const frameM = new DOMMatrix().translate(extraOffsetX, extraOffsetY).scale(scale, scale);
+  const frameM = new DOMMatrix()
+    .translate(dim * 0.5 + ox, dim * 0.5 + oy)
+    .rotate(isAnim ? anim.extraDeg : 0)
+    .scale((isAnim ? anim.scaleXMult : 1) * scale * uScale, scale * uScale)
+    .translate(-120, -120);
   const combined = new Path2D();
   combined.addPath(new Path2D(INVERT_FRAME_SVG), frameM);
   combined.addPath(shapePath);
-  void ctx;
   return { path: combined, fillRule: 'evenodd' };
 }
 
-/**
- * Render an authentic Matisse/Bauhaus layered Vellum & Cardstock Shadowbox bitmap:
- * Pass 1: Exact 3-channel subtractive trilinear Pantone LUT + subtle cotton/vellum fiber grain.
- * Pass 2: Crisp physical directional cast shadows + cut-paper edge bevel highlights between sheets!
- */
 function renderShadowboxBitmap(
   sheets: readonly PaperSheet[],
   dim: number,
-  animSheetId: string | null = null,
-  animShiftX = 0,
-  animShiftY = 0
+  anim: SheetAnimOverride | null = null
 ): HTMLCanvasElement {
   const baseCanvas = document.createElement('canvas');
   baseCanvas.width = dim;
@@ -104,9 +110,7 @@ function renderShadowboxBitmap(
 
   for (let i = 0; i < sheets.length; i++) {
     const sheet = sheets[i]!;
-    const ox = sheet.id === animSheetId ? animShiftX : 0;
-    const oy = sheet.id === animSheetId ? animShiftY : 0;
-    const built = buildTransformedSheetPath(ctx, sheet, dim, ox, oy);
+    const built = buildTransformedSheetPath(sheet, dim, anim);
     builtPaths.push({ sheet, ...built });
 
     ctx.save();
@@ -123,7 +127,7 @@ function renderShadowboxBitmap(
     ctx.restore();
   }
 
-  // Pass 1: Trilinear Pantone LUT + delicate frosted vellum & cotton paper grain
+  // Pass 1: Trilinear Archival Pantone LUT + Cotton/Vellum Fiber Grain
   const img = ctx.getImageData(0, 0, dim, dim);
   const d = img.data;
   for (let y = 0; y < dim; y++) {
@@ -184,9 +188,7 @@ function renderShadowboxBitmap(
   }
   ctx.putImageData(img, 0, 0);
 
-  // Pass 2: True Layered Cut-Paper Depth Shadows & Tactile Cut-Edge Bevels!
-  // Each sheet casts a crisp warm gallery drop shadow strictly OUTSIDE its own body (and beneath any higher opaque sheets),
-  // making back-to-front Z-order visually legible at a single glance!
+  // Pass 2: True Layered Physical Paper Drop-Shadows + Cut-Edge Bevel Catchlights
   const shadowScratch = document.createElement('canvas');
   shadowScratch.width = dim;
   shadowScratch.height = dim;
@@ -196,7 +198,8 @@ function renderShadowboxBitmap(
     for (let i = 0; i < builtPaths.length; i++) {
       const { sheet, path, fillRule } = builtPaths[i]!;
       const isThick = sheet.material === 'card' || sheet.material === 'cutout';
-      const depthBoost = 1 + i * 0.16;
+      const lift = anim && anim.sheetId === sheet.id ? anim.liftFactor : 1;
+      const depthBoost = (1 + i * 0.16) * lift;
 
       sCtx.clearRect(0, 0, dim, dim);
       sCtx.save();
@@ -209,12 +212,10 @@ function renderShadowboxBitmap(
       sCtx.fillStyle = '#000000';
       sCtx.fill(path, fillRule);
 
-      // Erase interior of sheet i so only the cast shadow falling OUTSIDE sheet i remains
       sCtx.shadowColor = 'transparent';
       sCtx.globalCompositeOperation = 'destination-out';
       sCtx.fill(path, fillRule);
 
-      // Also erase anywhere covered by a HIGHER opaque card/cutout sheet j > i (shadows cannot float on top of higher layers!)
       for (let j = i + 1; j < builtPaths.length; j++) {
         const upper = builtPaths[j]!;
         if (upper.sheet.material !== 'vellum') {
@@ -225,19 +226,21 @@ function renderShadowboxBitmap(
 
       ctx.drawImage(shadowScratch, 0, 0);
 
-      // Subtle cut-paper edge highlight / rim line so Cream Cutout windows & Card edges feel tangibly thick!
+      // Cut-paper edge rim highlight
       ctx.save();
-      // Clip out higher opaque sheets so bevel stays cleanly behind upper layers
+      const rimStroke =
+        sheet.material === 'cutout'
+          ? 'rgba(72, 58, 40, 0.24)'
+          : sheet.material === 'card'
+            ? 'rgba(255, 253, 248, 0.36)'
+            : 'rgba(255, 253, 248, 0.28)';
+      const rimWidth = sheet.material === 'cutout' ? 1.6 : 1.25;
+
       if (i < builtPaths.length - 1) {
         sCtx.clearRect(0, 0, dim, dim);
         sCtx.save();
-        sCtx.strokeStyle =
-          sheet.material === 'cutout'
-            ? 'rgba(72, 58, 40, 0.24)'
-            : sheet.material === 'card'
-              ? 'rgba(255, 253, 248, 0.36)'
-              : 'rgba(255, 253, 248, 0.28)';
-        sCtx.lineWidth = sheet.material === 'cutout' ? 1.6 : 1.25;
+        sCtx.strokeStyle = rimStroke;
+        sCtx.lineWidth = rimWidth;
         sCtx.stroke(path);
         sCtx.globalCompositeOperation = 'destination-out';
         for (let j = i + 1; j < builtPaths.length; j++) {
@@ -249,13 +252,8 @@ function renderShadowboxBitmap(
         sCtx.restore();
         ctx.drawImage(shadowScratch, 0, 0);
       } else {
-        ctx.strokeStyle =
-          sheet.material === 'cutout'
-            ? 'rgba(72, 58, 40, 0.24)'
-            : sheet.material === 'card'
-              ? 'rgba(255, 253, 248, 0.38)'
-              : 'rgba(255, 253, 248, 0.28)';
-        ctx.lineWidth = sheet.material === 'cutout' ? 1.6 : 1.25;
+        ctx.strokeStyle = rimStroke;
+        ctx.lineWidth = rimWidth;
         ctx.stroke(path);
       }
       ctx.restore();
@@ -265,9 +263,6 @@ function renderShadowboxBitmap(
   return baseCanvas;
 }
 
-/**
- * Precompute exact pixel-mismatch overlay mask for the upgraded Compare mode!
- */
 function buildDiffMaskCanvas(
   targetSheets: readonly PaperSheet[],
   currentSheets: readonly PaperSheet[],
@@ -296,7 +291,6 @@ function buildDiffMaskCanvas(
       const y = r * cell;
       ctx.fillRect(x, y, cell + 0.5, cell + 0.5);
 
-      // Draw crisp boundary edge where mismatched cell meets matched neighbor!
       if (r === 0 || tGrid[(r - 1) * gSize + c] === cGrid[(r - 1) * gSize + c]) {
         ctx.beginPath();
         ctx.moveTo(x, y);
@@ -333,7 +327,11 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
   hoveredSheetId = null,
   slidePulse = 0,
   lastChangedSheetId = null,
+  lastAnimKind = 'reorder',
   solved = false,
+  interactive = false,
+  onClickSheet,
+  onHoverSheet,
   ariaLabel,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -354,7 +352,7 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
       canvas.height = RENDER_DIM;
     }
 
-    const shouldSlide = slidePulse > lastPulseRef.current && lastChangedSheetId !== null;
+    const shouldAnimate = slidePulse > lastPulseRef.current && lastChangedSheetId !== null;
     lastPulseRef.current = slidePulse;
 
     const finalBmp = renderShadowboxBitmap(sheets, RENDER_DIM);
@@ -362,7 +360,6 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
       showCompare && compareSheets ? buildDiffMaskCanvas(compareSheets, sheets, RENDER_DIM) : null;
 
     const drawOverlay = (ctx: CanvasRenderingContext2D, pulsePhase: number) => {
-      // 1. Compare Target Ghost + Exact Pulsing Mismatch Contour!
       if (showCompare && compareBmpRef.current) {
         ctx.save();
         ctx.globalAlpha = 0.36;
@@ -391,11 +388,10 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
         ctx.restore();
       }
 
-      // 2. Hover Sheet Locator Outline (when hovering a sheet card in PAPER SHEETS rack!)
       if (hoveredSheetId && !showCompare) {
         const hovered = sheets.find((s) => s.id === hoveredSheetId);
         if (hovered) {
-          const { path } = buildTransformedSheetPath(ctx, hovered, RENDER_DIM);
+          const { path } = buildTransformedSheetPath(hovered, RENDER_DIM);
           ctx.save();
           ctx.strokeStyle = 'rgba(255, 253, 248, 0.92)';
           ctx.lineWidth = 4;
@@ -411,7 +407,7 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
       }
     };
 
-    if (!shouldSlide && !showCompare && !hoveredSheetId) {
+    if (!shouldAnimate && !showCompare && !hoveredSheetId) {
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.clearRect(0, 0, RENDER_DIM, RENDER_DIM);
@@ -422,19 +418,56 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
 
     let rafId = 0;
     const startMs = performance.now();
-    const slideDurMs = 210;
+    const animDurMs = lastAnimKind === 'flip' ? 240 : 215;
 
     const tick = (now: number) => {
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       ctx.clearRect(0, 0, RENDER_DIM, RENDER_DIM);
 
-      const t = shouldSlide ? Math.min(1, (now - startMs) / slideDurMs) : 1;
-      if (shouldSlide && t < 1) {
+      const t = shouldAnimate ? Math.min(1, (now - startMs) / animDurMs) : 1;
+      if (shouldAnimate && t < 1 && lastChangedSheetId) {
         const ease = 1 - Math.pow(1 - t, 3);
-        const shiftY = (1 - ease) * -22;
-        const shiftX = (1 - ease) * 10;
-        const animBmp = renderShadowboxBitmap(sheets, RENDER_DIM, lastChangedSheetId, shiftX, shiftY);
+        const arcLift = 1 + Math.sin(t * Math.PI) * 0.55;
+        let animOverride: SheetAnimOverride;
+
+        if (lastAnimKind === 'rotate') {
+          // True smooth 90° clockwise turn with subtle paper lift!
+          animOverride = {
+            sheetId: lastChangedSheetId,
+            extraDeg: -90 * (1 - ease),
+            scaleXMult: 1,
+            scaleUniform: 1 + Math.sin(t * Math.PI) * 0.035,
+            shiftX: 0,
+            shiftY: -Math.sin(t * Math.PI) * 6,
+            liftFactor: arcLift,
+          };
+        } else if (lastAnimKind === 'flip') {
+          // Real 3D horizontal paper flip (`scaleX: -1 -> 0 -> +1`)!
+          const rawScaleX = -1 + 2 * ease;
+          animOverride = {
+            sheetId: lastChangedSheetId,
+            extraDeg: 0,
+            scaleXMult: Math.abs(rawScaleX) < 0.06 ? (rawScaleX < 0 ? -0.06 : 0.06) : rawScaleX,
+            scaleUniform: 1 + Math.sin(t * Math.PI) * 0.04,
+            shiftX: 0,
+            shiftY: -Math.sin(t * Math.PI) * 8,
+            liftFactor: arcLift * 1.1,
+          };
+        } else {
+          // Crisp elevated paper slot slide-in for reorder / window-mat invert!
+          animOverride = {
+            sheetId: lastChangedSheetId,
+            extraDeg: 0,
+            scaleXMult: 1,
+            scaleUniform: 1 + (1 - ease) * 0.04,
+            shiftX: (1 - ease) * 12,
+            shiftY: (1 - ease) * -26,
+            liftFactor: arcLift,
+          };
+        }
+
+        const animBmp = renderShadowboxBitmap(sheets, RENDER_DIM, animOverride);
         ctx.drawImage(animBmp, 0, 0);
       } else {
         ctx.drawImage(finalBmp, 0, 0);
@@ -449,7 +482,26 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, [sheets, compareSheets, showCompare, hoveredSheetId, slidePulse, lastChangedSheetId]);
+  }, [
+    sheets,
+    compareSheets,
+    showCompare,
+    hoveredSheetId,
+    slidePulse,
+    lastChangedSheetId,
+    lastAnimKind,
+  ]);
+
+  const pointerToNorm = (e: React.PointerEvent<HTMLCanvasElement>): { u: number; v: number } | null => {
+    const canvas = canvasRef.current;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      u: (e.clientX - rect.left) / rect.width,
+      v: (e.clientY - rect.top) / rect.height,
+    };
+  };
 
   return (
     <div
@@ -460,7 +512,29 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
       <div className="shadowbox-cavity aspect-square w-full">
         <canvas
           ref={canvasRef}
-          className="block h-full w-full select-none"
+          onPointerMove={(e) => {
+            if (!interactive || solved || !onHoverSheet) return;
+            const uv = pointerToNorm(e);
+            if (!uv) return;
+            const top = hitTestTopSheetAt(sheets, uv.u, uv.v);
+            onHoverSheet(top ? top.id : null);
+          }}
+          onPointerLeave={() => {
+            if (interactive && onHoverSheet) onHoverSheet(null);
+          }}
+          onClick={(e) => {
+            if (!interactive || solved || !onClickSheet) return;
+            const canvas = canvasRef.current;
+            if (!canvas) return;
+            const rect = canvas.getBoundingClientRect();
+            const u = (e.clientX - rect.left) / rect.width;
+            const v = (e.clientY - rect.top) / rect.height;
+            const top = hitTestTopSheetAt(sheets, u, v);
+            if (top) onClickSheet(top.id);
+          }}
+          className={`block h-full w-full select-none ${
+            interactive && !solved ? 'cursor-pointer' : ''
+          }`}
           aria-label={ariaLabel}
         />
       </div>

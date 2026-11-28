@@ -349,6 +349,201 @@ export function countDistinctSwatches(grid: Uint8Array): number {
 }
 
 /**
+ * Count blended secondary/tertiary optical tones (Emerald=3, Persimmon=5, Plum=6, Obsidian=7)
+ * so generator favors lush Matisse/Bauhaus optical intersections over flat non-overlapping collages!
+ */
+export function countBlendedSwatchPixels(grid: Uint8Array): {
+  blendedColors: number;
+  blendedPixels: number;
+} {
+  const seen = new Set<number>();
+  let pixels = 0;
+  for (let i = 0; i < grid.length; i++) {
+    const c = grid[i]!;
+    if (c === 3 || c === 5 || c === 6 || c === 7) {
+      seen.add(c);
+      pixels++;
+    }
+  }
+  return { blendedColors: seen.size, blendedPixels: pixels };
+}
+
+/**
+ * Hit-test the frontmost visible paper sheet under normalized canvas coordinates (u, v) in [0, 1].
+ * Enables direct clicking & hovering directly inside STUDIO BOX!
+ */
+export function hitTestTopSheetAt(
+  sheets: readonly PaperSheet[],
+  u: number,
+  v: number
+): PaperSheet | null {
+  for (let i = sheets.length - 1; i >= 0; i--) {
+    const s = sheets[i]!;
+    if (sampleTransformedSheet(s, u, v)) {
+      return s;
+    }
+  }
+  return null;
+}
+
+export type CustomValidationResult = {
+  valid: boolean;
+  reason?: string;
+  allowFlip: boolean;
+  allowInvert: boolean;
+  parMoves: number;
+  colorsUsed: number;
+};
+
+/**
+ * Validate a user-composed custom Shadowbox before publishing to the Reddit community!
+ */
+export function validateCustomShadowbox(targetSheets: readonly PaperSheet[]): CustomValidationResult {
+  if (targetSheets.length < 3 || targetSheets.length > 5) {
+    return {
+      valid: false,
+      reason: 'Use between 3 and 5 paper sheets for a playable shadowbox.',
+      allowFlip: false,
+      allowInvert: false,
+      parMoves: 5,
+      colorsUsed: 0,
+    };
+  }
+
+  const grid = compositeShadowboxGrid(targetSheets, 40);
+  const colorsUsed = countDistinctSwatches(grid);
+  if (colorsUsed < 2) {
+    return {
+      valid: false,
+      reason: 'Add at least 2 visible pigment colors so the shadowbox has contrast.',
+      allowFlip: false,
+      allowInvert: false,
+      parMoves: 5,
+      colorsUsed,
+    };
+  }
+
+  for (let i = 0; i < targetSheets.length; i++) {
+    const contrib = countVisibleContribution(targetSheets, i);
+    if (contrib < 22) {
+      return {
+        valid: false,
+        reason: `Sheet 0${i + 1} (${SHAPE_LABELS[targetSheets[i]!.shape]}) is hidden underneath — rotate or move it forward!`,
+        allowFlip: false,
+        allowInvert: false,
+        parMoves: 5,
+        colorsUsed,
+      };
+    }
+  }
+
+  const allowFlip = targetSheets.some((s) => s.flipped && isShapeStrictlyChiral(s.shape));
+  const allowInvert = targetSheets.some((s) => s.inverted);
+  const parMoves = targetSheets.length + (allowFlip ? 2 : 1) + (allowInvert ? 1 : 0);
+
+  return {
+    valid: true,
+    allowFlip,
+    allowInvert,
+    parMoves,
+    colorsUsed,
+  };
+}
+
+/**
+ * Deterministically scramble a custom user-created shadowbox into a clean playable challenge!
+ */
+export function scrambleCustomShadowbox(
+  targetSheets: readonly PaperSheet[],
+  seedStr: string
+): PaperSheet[] {
+  let h = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  let s = h >>> 0 || 1;
+  const rng = () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return (s >>> 0) / 4294967296;
+  };
+
+  const targetGrid = compositeShadowboxGrid(targetSheets, 40);
+  const allowFlip = targetSheets.some((sh) => sh.flipped && isShapeStrictlyChiral(sh.shape));
+
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const cloned = targetSheets.map((p) => ({ ...p }));
+    for (let i = cloned.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = cloned[i]!;
+      cloned[i] = cloned[j]!;
+      cloned[j] = tmp;
+    }
+    cloned.forEach((p, idx) => {
+      const delta = idx === 0 && attempt < 6 ? 0 : 1 + Math.floor(rng() * 3);
+      p.rotation = ((p.rotation + delta) % 4) as RotationSteps;
+      if (allowFlip && rng() < 0.55) p.flipped = !p.flipped;
+      if (p.inverted) p.inverted = false;
+    });
+
+    const diff = compareShadowboxGrids(targetGrid, compositeShadowboxGrid(cloned, 40));
+    if (!diff.exactMatch && diff.matchPercent <= 78) {
+      return cloned;
+    }
+  }
+
+  return [...targetSheets].reverse().map((p) => ({
+    ...p,
+    rotation: ((p.rotation + 1) % 4) as RotationSteps,
+    inverted: false,
+  }));
+}
+
+/**
+ * Compact URL-safe challenge encoder (`shapeIdx-pigment-mat-rot-flip-inv;...`) for Reddit sharing!
+ */
+export function encodeShadowboxCode(sheets: readonly PaperSheet[]): string {
+  return sheets
+    .map((s) => {
+      const sIdx = ALL_SHAPES.indexOf(s.shape);
+      const mat = s.material === 'vellum' ? 'v' : s.material === 'card' ? 'c' : 'm';
+      return `${sIdx}.${s.pigment}${mat}${s.rotation}${s.flipped ? 1 : 0}${s.inverted ? 1 : 0}`;
+    })
+    .join('-');
+}
+
+export function decodeShadowboxCode(code: string): PaperSheet[] | null {
+  const parts = code.trim().split('-').filter(Boolean);
+  if (parts.length < 3 || parts.length > 5) return null;
+  const out: PaperSheet[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const [shapeTok, rest] = parts[i]!.split('.');
+    const sIdx = Number(shapeTok);
+    if (!Number.isInteger(sIdx) || sIdx < 0 || sIdx >= ALL_SHAPES.length || !rest || rest.length < 5) {
+      return null;
+    }
+    const pigNum = Number(rest[0]);
+    const matCh = rest[1];
+    const rotNum = Number(rest[2]);
+    if (![0, 1, 2, 4].includes(pigNum) || !['v', 'c', 'm'].includes(matCh!) || ![0, 1, 2, 3].includes(rotNum)) {
+      return null;
+    }
+    out.push({
+      id: `sheet-${i + 1}`,
+      shape: ALL_SHAPES[sIdx]!,
+      pigment: pigNum as PigmentBit,
+      material: matCh === 'v' ? 'vellum' : matCh === 'c' ? 'card' : 'cutout',
+      rotation: rotNum as RotationSteps,
+      flipped: rest[3] === '1',
+      inverted: rest[4] === '1',
+    });
+  }
+  return out;
+}
+
+/**
  * Verify whether two states of a single sheet produce identical silhouettes (avoids redundant flip hints!).
  */
 function sheetsVisuallyIdentical(a: PaperSheet, b: PaperSheet): boolean {

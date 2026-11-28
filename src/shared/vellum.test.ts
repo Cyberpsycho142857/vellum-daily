@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { getDailyShadowboxes, getDayNumber, getStudioSeriesLevels } from './levels.ts';
+import {
+  buildCuratedCommunityPuzzles,
+  getDailyShadowboxes,
+  getDayNumber,
+  getStudioSeriesLevels,
+} from './levels.ts';
 import {
   CHIRAL_SHAPES,
   compareShadowboxGrids,
@@ -8,7 +13,10 @@ import {
   computeSingleHint,
   countDistinctSwatches,
   countVisibleContribution,
+  decodeShadowboxCode,
+  encodeShadowboxCode,
   isShapeStrictlyChiral,
+  validateCustomShadowbox,
 } from './vellumEngine.ts';
 import { DAILY_STAGE_COUNT, STUDIO_SERIES_COUNT, type ShadowboxLevel } from './types.ts';
 
@@ -122,6 +130,23 @@ void describe('VELLUM chiral geometry, 18 Studio Series & 25-day Daily verificat
       for (const lvl of stages) {
         verifySingleLevel(lvl);
       }
+    }
+  });
+
+  await it('validates all 6 curated Community Signature Shadowboxes and shareCode roundtrip', () => {
+    const items = buildCuratedCommunityPuzzles();
+    assert.equal(items.length, 6);
+    for (const item of items) {
+      const check = validateCustomShadowbox(item.targetSheets);
+      assert.equal(check.valid, true, `${item.title} failed custom validation: ${check.reason}`);
+
+      const decoded = decodeShadowboxCode(item.shareCode);
+      assert.ok(decoded, `${item.title} shareCode failed to decode`);
+      assert.equal(encodeShadowboxCode(decoded), item.shareCode);
+
+      const tGrid = compositeShadowboxGrid(item.targetSheets);
+      const iGrid = compositeShadowboxGrid(item.initialSheets);
+      assert.equal(compareShadowboxGrids(tGrid, iGrid).exactMatch, false);
     }
   });
 });

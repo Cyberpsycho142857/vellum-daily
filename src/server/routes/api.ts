@@ -1,24 +1,32 @@
 import { Hono } from 'hono';
 import { context, reddit, redis } from '@devvit/web/server';
 import type {
+  CommunityPuzzleItem,
   CompleteDailyRequest,
   CompleteDailyResponse,
   GameStateResponse,
   LeaderboardRow,
   PlayerDailyProgress,
   PlayerStats,
+  PublishCommunityPuzzleRequest,
+  PublishCommunityPuzzleResponse,
+  RecordCommunitySolveRequest,
   SaveStageRequest,
   SaveStageResponse,
-  SharedShadowboxWork,
   ShareBoxRequest,
   ShareBoxResponse,
+  UpvoteCommunityPuzzleRequest,
 } from '../../shared/api.ts';
 import {
-  DAILY_STAGE_META,
-  getDailyShadowboxes,
+  buildCuratedCommunityPuzzles,
   getDayNumber,
   getTodayUtcDayKey,
 } from '../../shared/levels.ts';
+import {
+  encodeShadowboxCode,
+  scrambleCustomShadowbox,
+  validateCustomShadowbox,
+} from '../../shared/vellumEngine.ts';
 import { DAILY_STAGE_COUNT } from '../../shared/types.ts';
 
 export const api = new Hono();
@@ -31,22 +39,6 @@ function emptyProgress(dayKey: string): PlayerDailyProgress {
     stageSolvedSheets: Array.from({ length: DAILY_STAGE_COUNT }, () => null),
     completedAll: false,
   };
-}
-
-function buildSeededWorks(dayKey: string): SharedShadowboxWork[] {
-  const stages = getDailyShadowboxes(dayKey);
-  const curators = ['matisse_studio', 'albers_glass', 'nordic_ash', 'washi_craft', 'bauhaus_box', 'atelier_klee'];
-  return stages.map((st, idx) => ({
-    id: `seed-${dayKey}-${idx}`,
-    dayKey,
-    stageIndex: idx as 0 | 1 | 2 | 3 | 4 | 5,
-    username: curators[idx % curators.length]!,
-    movesUsed: st.parMoves,
-    parMoves: st.parMoves,
-    title: DAILY_STAGE_META[idx]!.name,
-    sheets: st.targetSheets,
-    createdAt: Date.now() - (6 - idx) * 420000,
-  }));
 }
 
 async function loadLeaderboard(dayKey: string): Promise<LeaderboardRow[]> {
@@ -80,15 +72,35 @@ async function loadLeaderboard(dayKey: string): Promise<LeaderboardRow[]> {
   return rows.slice(0, 12).map((row, idx) => ({ ...row, rank: idx + 1 }));
 }
 
+async function loadCommunityPuzzles(): Promise<CommunityPuzzleItem[]> {
+  const raw = await redis.hGetAll('vellum:community:puzzles');
+  const userCreated = Object.values(raw ?? {})
+    .map((json) => {
+      try {
+        return JSON.parse(json) as CommunityPuzzleItem;
+      } catch {
+        return null;
+      }
+    })
+    .filter((x): x is CommunityPuzzleItem => x !== null)
+    .sort((a, b) => b.createdAt - a.createdAt);
+
+  const seeded = buildCuratedCommunityPuzzles().filter(
+    (s) => !userCreated.some((u) => u.id === s.id)
+  );
+  return [...userCreated, ...seeded].slice(0, 24);
+}
+
 api.get('/state', async (c) => {
   const dayKey = c.req.query('dayKey') || getTodayUtcDayKey();
   const dayNumber = getDayNumber(dayKey);
   const username = (await reddit.getCurrentUsername()) ?? 'guest_artisan';
 
-  const [statsJson, progJson, galleryRaw] = await Promise.all([
+  const [statsJson, progJson, communityPuzzles, leaderboard] = await Promise.all([
     redis.get(`vellum:stats:${username}`),
     redis.get(`vellum:prog:${dayKey}:${username}`),
-    redis.hGetAll(`vellum:gallery:${dayKey}`),
+    loadCommunityPuzzles(),
+    loadLeaderboard(dayKey),
   ]);
 
   const player: PlayerStats = statsJson
@@ -99,20 +111,6 @@ api.get('/state', async (c) => {
     ? (JSON.parse(progJson) as PlayerDailyProgress)
     : emptyProgress(dayKey);
 
-  const community = Object.values(galleryRaw ?? {})
-    .map((raw) => {
-      try {
-        return JSON.parse(raw) as SharedShadowboxWork;
-      } catch {
-        return null;
-      }
-    })
-    .filter((x): x is SharedShadowboxWork => x !== null)
-    .sort((a, b) => b.createdAt - a.createdAt);
-
-  const merged = [...community, ...buildSeededWorks(dayKey)].slice(0, 12);
-  const leaderboard = await loadLeaderboard(dayKey);
-
   return c.json<GameStateResponse>({
     dayKey,
     dayNumber,
@@ -120,7 +118,7 @@ api.get('/state', async (c) => {
     subredditName: context.subredditName ?? 'VellumDaily',
     player,
     progress,
-    communityWorks: merged,
+    communityPuzzles,
     leaderboard,
     totalCraftersToday: Math.max(leaderboard.length, 28),
   });
@@ -141,24 +139,8 @@ api.post('/save-stage', async (c) => {
   prog.stageSolvedSheets[body.stageIndex] = body.sheets;
   prog.completedAll = prog.completedStages.every(Boolean);
 
-  const work: SharedShadowboxWork = {
-    id: `${body.dayKey}-${body.stageIndex}-${username}`,
-    dayKey: body.dayKey,
-    stageIndex: body.stageIndex,
-    username,
-    movesUsed: body.movesUsed,
-    parMoves: body.parMoves,
-    title: DAILY_STAGE_META[body.stageIndex]!.name,
-    sheets: body.sheets,
-    createdAt: Date.now(),
-  };
-
-  await Promise.all([
-    redis.set(progKey, JSON.stringify(prog)),
-    redis.hSet(`vellum:gallery:${body.dayKey}`, { [work.id]: JSON.stringify(work) }),
-  ]);
-
-  return c.json<SaveStageResponse>({ ok: true, work });
+  await redis.set(progKey, JSON.stringify(prog));
+  return c.json<SaveStageResponse>({ ok: true });
 });
 
 api.post('/complete', async (c) => {
@@ -198,6 +180,79 @@ api.post('/complete', async (c) => {
     leaderboard,
     totalCraftersToday: Math.max(leaderboard.length, 29),
   });
+});
+
+api.post('/community/publish', async (c) => {
+  const body = await c.req.json<PublishCommunityPuzzleRequest>();
+  const check = validateCustomShadowbox(body.targetSheets);
+  if (!check.valid) {
+    return c.json({ ok: false, error: check.reason }, 400);
+  }
+
+  const username = (await reddit.getCurrentUsername()) ?? 'guest_artisan';
+  const id = `usr-${Date.now()}-${username.slice(0, 6)}`;
+  const puzzle: CommunityPuzzleItem = {
+    id,
+    title: (body.title || 'Untitled Study').trim().slice(0, 28),
+    author: username,
+    targetSheets: body.targetSheets,
+    initialSheets: scrambleCustomShadowbox(body.targetSheets, id),
+    allowFlip: check.allowFlip,
+    allowInvert: check.allowInvert,
+    parMoves: check.parMoves,
+    attempts: 1,
+    solves: 1,
+    upvotes: 1,
+    createdAt: Date.now(),
+    shareCode: encodeShadowboxCode(body.targetSheets),
+  };
+
+  await redis.hSet('vellum:community:puzzles', { [puzzle.id]: JSON.stringify(puzzle) });
+
+  let postedToReddit = false;
+  if (body.postComment && context.postId) {
+    try {
+      await reddit.submitComment({
+        id: context.postId,
+        text: `🎨 New VELLUM Community Shadowbox by u/${username}: **"${puzzle.title}"** (${puzzle.targetSheets.length} sheets · Par ${puzzle.parMoves})\nOpen the **Community** tab in this post to try reconstructing it!`,
+      });
+      postedToReddit = true;
+    } catch {
+      // Ignore comment failure
+    }
+  }
+
+  return c.json<PublishCommunityPuzzleResponse>({
+    ok: true,
+    puzzle,
+    postedToReddit,
+    message: postedToReddit
+      ? `Published "${puzzle.title}" to Community & Reddit thread!`
+      : `Published "${puzzle.title}" to Community Exhibition!`,
+  });
+});
+
+api.post('/community/solve', async (c) => {
+  const body = await c.req.json<RecordCommunitySolveRequest>();
+  const raw = await redis.hGet('vellum:community:puzzles', body.puzzleId);
+  if (raw) {
+    const item = JSON.parse(raw) as CommunityPuzzleItem;
+    item.attempts += 1;
+    if (body.solved) item.solves += 1;
+    await redis.hSet('vellum:community:puzzles', { [item.id]: JSON.stringify(item) });
+  }
+  return c.json({ ok: true });
+});
+
+api.post('/community/upvote', async (c) => {
+  const body = await c.req.json<UpvoteCommunityPuzzleRequest>();
+  const raw = await redis.hGet('vellum:community:puzzles', body.puzzleId);
+  if (raw) {
+    const item = JSON.parse(raw) as CommunityPuzzleItem;
+    item.upvotes += 1;
+    await redis.hSet('vellum:community:puzzles', { [item.id]: JSON.stringify(item) });
+  }
+  return c.json({ ok: true });
 });
 
 api.post('/share-comment', async (c) => {
