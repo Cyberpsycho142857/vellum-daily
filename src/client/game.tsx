@@ -1,4 +1,4 @@
-import React, { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { StrictMode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ArrowClockwise,
@@ -12,8 +12,10 @@ import {
   Columns,
   Heart,
   Lightbulb,
+  LinkSimple,
   Play,
   Plus,
+  Question,
   SpeakerHigh,
   SpeakerSlash,
   SquareHalf,
@@ -85,7 +87,15 @@ import {
   playSheetTurn,
   playVellumSlide,
   setSoundMuted,
+  unlockAudio,
 } from './lib/sound.ts';
+
+function getCompactMaterialLabel(pigment: PaperSheet['pigment'], material: PaperSheet['material']): string {
+  if (material === 'cutout') return 'Cream · Cut';
+  const base =
+    pigment === 1 ? 'Amber' : pigment === 2 ? 'Cobalt' : pigment === 4 ? 'Verm' : 'Cream';
+  return material === 'vellum' ? `${base} · Vel` : `${base} · Card`;
+}
 
 function shiftDayKey(dayKey: string, deltaDays: number): string {
   const parts = dayKey.split('-').map(Number);
@@ -152,12 +162,18 @@ export const VellumApp: React.FC = () => {
     };
   }, []);
 
+  const todayUtc = useMemo(() => getTodayUtcDayKey(), []);
+  const thumbMaskPrefix = useId().replace(/:/g, '');
   const [playMode, setPlayMode] = useState<PlayMode>(() =>
     urlSharedPuzzle ? 'community' : 'daily'
   );
   const [dayKey, setDayKey] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
-    return params.get('day') || getTodayUtcDayKey();
+    const paramDay = params.get('day');
+    if (paramDay && /^\d{4}-\d{2}-\d{2}$/.test(paramDay) && paramDay <= todayUtc) {
+      return paramDay;
+    }
+    return todayUtc;
   });
   const dayNumber = useMemo(() => getDayNumber(dayKey), [dayKey]);
   const dailyStages = useMemo(() => getDailyShadowboxes(dayKey), [dayKey]);
@@ -202,15 +218,19 @@ export const VellumApp: React.FC = () => {
 
   // 1:1 Pointer-Event Direct-Manipulation Card Drag State (Apple Design §2!)
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const dragElRef = useRef<HTMLDivElement | null>(null);
+  const lastSwapAtRef = useRef(0);
   const [pointerDrag, setPointerDrag] = useState<{
     sheetId: string;
     pointerId: number;
+    pointerType: string;
     startX: number;
     startY: number;
     dx: number;
     dy: number;
     committed: boolean;
     hasSwapped: boolean;
+    isMultiRow: boolean;
   } | null>(null);
   const pointerDragRef = useRef(pointerDrag);
   useEffect(() => {
@@ -223,8 +243,8 @@ export const VellumApp: React.FC = () => {
   const [muted, setMuted] = useState<boolean>(() => isSoundMuted());
   const [player, setPlayer] = useState<PlayerStats>({
     username: 'you',
-    currentStreak: 1,
-    bestStreak: 1,
+    currentStreak: 0,
+    bestStreak: 0,
     totalDaysSolved: 0,
     lastSolvedDayKey: null,
   });
@@ -235,6 +255,11 @@ export const VellumApp: React.FC = () => {
     stageSolvedSheets: Array.from({ length: DAILY_STAGE_COUNT }, () => null),
     completedAll: false,
   });
+  const dailyProgressRef = useRef(dailyProgress);
+  useEffect(() => {
+    dailyProgressRef.current = dailyProgress;
+  }, [dailyProgress]);
+  const completedAllSentRef = useRef<Set<string>>(new Set());
   const [studioProgress, setStudioProgress] = useState<StudioSeriesProgress>(() =>
     loadStudioSeriesProgress()
   );
@@ -247,6 +272,8 @@ export const VellumApp: React.FC = () => {
   const [showReport, setShowReport] = useState(false);
   const [showGallery, setShowGallery] = useState(false);
   const [showComposer, setShowComposer] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+  const [sharingDaily, setSharingDaily] = useState(false);
   const [shareToast, setShareToast] = useState<string | null>(null);
   const [resetNonce, setResetNonce] = useState(0);
 
@@ -377,6 +404,7 @@ export const VellumApp: React.FC = () => {
   const handleChangeDay = useCallback(
     (deltaDays: number) => {
       const nextDay = shiftDayKey(dayKey, deltaDays);
+      if (deltaDays > 0 && nextDay > todayUtc) return;
       const st0 = getDailyShadowboxes(nextDay)[0]!;
       setDayKey(nextDay);
       setPlayMode('daily');
@@ -394,9 +422,11 @@ export const VellumApp: React.FC = () => {
       setHighlightedSheetId(null);
       setHoveredSheetId(null);
       setReplayVisibleCount(null);
+      setMatchDeltaPulse(null);
+      setPointerDrag(null);
       setResetNonce((n) => n + 1);
     },
-    [dayKey]
+    [dayKey, todayUtc]
   );
 
   const handleVictorySolved = useCallback(
@@ -438,36 +468,41 @@ export const VellumApp: React.FC = () => {
       }
 
       const sIdx = currentLevel.stageIndex as StageTier;
-      setDailyProgress((prev) => {
-        const nextDone = [...prev.completedStages];
-        const nextMoves = [...prev.stageMoves];
-        const nextSheets = [...prev.stageSolvedSheets];
-        nextDone[sIdx] = true;
-        nextMoves[sIdx] =
-          prev.stageMoves[sIdx]! > 0 ? Math.min(prev.stageMoves[sIdx]!, finalMoves) : finalMoves;
-        nextSheets[sIdx] = snapshot;
-        const allDone = nextDone.every(Boolean);
+      const prevDaily = dailyProgressRef.current;
+      const nextDone = [...prevDaily.completedStages];
+      const nextMoves = [...prevDaily.stageMoves];
+      const nextSheets = [...prevDaily.stageSolvedSheets];
+      nextDone[sIdx] = true;
+      nextMoves[sIdx] =
+        prevDaily.stageMoves[sIdx]! > 0
+          ? Math.min(prevDaily.stageMoves[sIdx]!, finalMoves)
+          : finalMoves;
+      nextSheets[sIdx] = snapshot;
+      const allDone = nextDone.every(Boolean);
 
-        if (allDone && !prev.completedAll) {
-          void completeDailyShadowboxes({
-            dayKey,
-            stageMoves: nextMoves,
-            stagePars: dailyStages.map((s) => s.parMoves),
-          }).then((res) => {
-            setPlayer(res.player);
-            setLeaderboard(res.leaderboard);
-            setPercentile(res.percentile);
-          });
-        }
+      const nextProgress: PlayerDailyProgress = {
+        ...prevDaily,
+        completedStages: nextDone,
+        stageMoves: nextMoves,
+        stageSolvedSheets: nextSheets,
+        completedAll: allDone,
+      };
+      dailyProgressRef.current = nextProgress;
+      setDailyProgress(nextProgress);
 
-        return {
-          ...prev,
-          completedStages: nextDone,
+      // Fire completion side-effect ONCE outside state updater (StrictMode-safe!)
+      if (allDone && !prevDaily.completedAll && !completedAllSentRef.current.has(dayKey)) {
+        completedAllSentRef.current.add(dayKey);
+        void completeDailyShadowboxes({
+          dayKey,
           stageMoves: nextMoves,
-          stageSolvedSheets: nextSheets,
-          completedAll: allDone,
-        };
-      });
+          stagePars: dailyStages.map((s) => s.parMoves),
+        }).then((res) => {
+          setPlayer(res.player);
+          setLeaderboard(res.leaderboard);
+          setPercentile(res.percentile);
+        });
+      }
 
       void saveDailyStageWork({
         dayKey,
@@ -501,7 +536,7 @@ export const VellumApp: React.FC = () => {
               { transform: `translate(${deltaX}px, ${deltaY}px)` },
               { transform: 'translate(0px, 0px)' },
             ],
-            { duration: 240, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }
+            { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' }
           );
         }
       }
@@ -580,6 +615,8 @@ export const VellumApp: React.FC = () => {
     });
     setMovesUsed((m) => Math.max(0, m - 1));
     setSwapColorSourceId(null);
+    setHintBanner(null);
+    setHighlightedSheetId(null);
     playVellumSlide(0.85);
   }, [solved, undoStack, animateCardFlipSwap]);
 
@@ -656,16 +693,26 @@ export const VellumApp: React.FC = () => {
     const target = e.target as HTMLElement;
     if (target.closest('button[data-no-drag="true"]')) return;
 
+    // Detect if the sheet rack currently wraps into multiple rows (e.g. mobile 2x2 or 3+2 grid)
+    const firstEl = sheets[0] ? cardRefs.current[sheets[0].id] : null;
+    const lastEl = sheets[sheets.length - 1] ? cardRefs.current[sheets[sheets.length - 1]!.id] : null;
+    const isMultiRow = Boolean(
+      firstEl && lastEl && Math.abs(firstEl.offsetTop - lastEl.offsetTop) > 16
+    );
+
+    dragElRef.current = e.currentTarget;
     setHoveredSheetId(sheetId);
     const nextDrag = {
       sheetId,
       pointerId: e.pointerId,
+      pointerType: e.pointerType,
       startX: e.clientX,
       startY: e.clientY,
       dx: 0,
       dy: 0,
       committed: false,
       hasSwapped: false,
+      isMultiRow,
     };
     pointerDragRef.current = nextDrag;
     setPointerDrag(nextDrag);
@@ -675,31 +722,69 @@ export const VellumApp: React.FC = () => {
   useEffect(() => {
     if (!isPointerTracking) return;
 
+    const endDrag = (clearHover: boolean) => {
+      const cur = pointerDragRef.current;
+      if (!cur) return;
+      if (cur.committed) {
+        try {
+          if (dragElRef.current?.hasPointerCapture(cur.pointerId)) {
+            dragElRef.current.releasePointerCapture(cur.pointerId);
+          }
+        } catch {
+          // ignore if element unmounted or capture already released
+        }
+        justDraggedRef.current = true;
+        window.setTimeout(() => {
+          justDraggedRef.current = false;
+        }, 100);
+      }
+      if (clearHover || cur.pointerType !== 'mouse') {
+        setHoveredSheetId(null);
+      }
+      dragElRef.current = null;
+      pointerDragRef.current = null;
+      setPointerDrag(null);
+    };
+
     const onWindowPointerMove = (e: PointerEvent) => {
       const cur = pointerDragRef.current;
       if (!cur || e.pointerId !== cur.pointerId) return;
       const dx = e.clientX - cur.startX;
       const dy = e.clientY - cur.startY;
-      const committed = cur.committed || Math.hypot(dx, dy) > 8;
+      const justCommitted = !cur.committed && Math.hypot(dx, dy) > 8;
+      const committed = cur.committed || justCommitted;
       if (!committed) return;
+
+      if (justCommitted) {
+        try {
+          dragElRef.current?.setPointerCapture(cur.pointerId);
+        } catch {
+          // ignore if capture unavailable
+        }
+      }
+
+      const now = performance.now();
+      const canSwapNow = now - lastSwapAtRef.current >= 215;
 
       const curSheets = sheetsRef.current;
       const curIdx = curSheets.findIndex((s) => s.id === cur.sheetId);
-      if (curIdx !== -1) {
+      if (canSwapNow && curIdx !== -1) {
         for (let otherIdx = 0; otherIdx < curSheets.length; otherIdx++) {
           if (otherIdx === curIdx) continue;
           const otherId = curSheets[otherIdx]!.id;
           const otherEl = cardRefs.current[otherId];
           if (!otherEl) continue;
           const rect = otherEl.getBoundingClientRect();
-          const insideX = e.clientX >= rect.left + 8 && e.clientX <= rect.right - 8;
-          const insideY = e.clientY >= rect.top - 18 && e.clientY <= rect.bottom + 18;
+          const padX = Math.max(10, rect.width * 0.14);
+          const padY = cur.isMultiRow ? Math.max(6, rect.height * 0.12) : -18;
+          const insideX = e.clientX >= rect.left + padX && e.clientX <= rect.right - padX;
+          const insideY = e.clientY >= rect.top + padY && e.clientY <= rect.bottom - padY;
           if (insideX && insideY) {
+            lastSwapAtRef.current = now;
             const isFirstSwapInDrag = !cur.hasSwapped;
             handleMoveSheetRef.current(curIdx, otherIdx, isFirstSwapInDrag, cur.sheetId);
             const resetDrag = {
-              sheetId: cur.sheetId,
-              pointerId: cur.pointerId,
+              ...cur,
               startX: e.clientX,
               startY: e.clientY,
               dx: 0,
@@ -722,23 +807,22 @@ export const VellumApp: React.FC = () => {
     const onWindowPointerUp = (e: PointerEvent) => {
       const cur = pointerDragRef.current;
       if (!cur || e.pointerId !== cur.pointerId) return;
-      if (cur.committed) {
-        justDraggedRef.current = true;
-        window.setTimeout(() => {
-          justDraggedRef.current = false;
-        }, 100);
-      }
-      pointerDragRef.current = null;
-      setPointerDrag(null);
+      endDrag(e.pointerType !== 'mouse');
+    };
+
+    const onWindowBlur = () => {
+      endDrag(true);
     };
 
     window.addEventListener('pointermove', onWindowPointerMove, { passive: true });
     window.addEventListener('pointerup', onWindowPointerUp);
     window.addEventListener('pointercancel', onWindowPointerUp);
+    window.addEventListener('blur', onWindowBlur);
     return () => {
       window.removeEventListener('pointermove', onWindowPointerMove);
       window.removeEventListener('pointerup', onWindowPointerUp);
       window.removeEventListener('pointercancel', onWindowPointerUp);
+      window.removeEventListener('blur', onWindowBlur);
     };
   }, [isPointerTracking]);
 
@@ -848,10 +932,48 @@ export const VellumApp: React.FC = () => {
       setMovesUsed(0);
       setShowCompare(false);
       setView3D(false);
+      setHintBanner(null);
+      setHighlightedSheetId(null);
+      setSwapColorSourceId(null);
+      setMatchDeltaPulse(null);
+      setPointerDrag(null);
       setResetNonce((n) => n + 1);
       setStatusToast(res.message);
       window.setTimeout(() => setStatusToast(null), 3200);
     }
+  };
+
+  const handleCopyCommunityLink = async (item: CommunityPuzzleItem) => {
+    const url = new URL(`${window.location.origin}${window.location.pathname}`);
+    url.searchParams.set('box', item.shareCode);
+    url.searchParams.set('title', item.title);
+    url.searchParams.set('by', item.author);
+    const shareUrl = url.toString();
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      copied = true;
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = shareUrl;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        // clipboard fallback unavailable in sandboxed webview
+      }
+    }
+    playSheetTurn(740);
+    setStatusToast(
+      copied
+        ? `Copied playable link for «${item.title}»!`
+        : `Share code: ?box=${item.shareCode}`
+    );
+    window.setTimeout(() => setStatusToast(null), 3000);
   };
 
   const handleUpvoteActiveCommunity = () => {
@@ -874,6 +996,10 @@ export const VellumApp: React.FC = () => {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (showGuide) {
+          setShowGuide(false);
+          return;
+        }
         if (showComposer) {
           setShowComposer(false);
           return;
@@ -887,7 +1013,7 @@ export const VellumApp: React.FC = () => {
           return;
         }
       }
-      if (showReport || showGallery || showComposer) return;
+      if (showReport || showGallery || showComposer || showGuide) return;
       if ((e.ctrlKey || e.metaKey || !e.altKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         handleUndo();
@@ -912,16 +1038,22 @@ export const VellumApp: React.FC = () => {
         setShowCompare(false);
       }
     };
+    const onBlur = () => {
+      setShowCompare(false);
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
     };
   }, [
     showReport,
     showGallery,
     showComposer,
+    showGuide,
     solved,
     playMode,
     activeStages.length,
@@ -931,15 +1063,21 @@ export const VellumApp: React.FC = () => {
   ]);
 
   const handleShareDaily = async () => {
-    const res = await shareShadowboxFolio({
-      dayKey,
-      dayNumber,
-      stageMoves: dailyProgress.stageMoves,
-      stagePars: dailyStages.map((s) => s.parMoves),
-      streak: player.currentStreak,
-    });
-    setShareToast(res.message);
-    window.setTimeout(() => setShareToast(null), 2600);
+    if (sharingDaily) return;
+    setSharingDaily(true);
+    try {
+      const res = await shareShadowboxFolio({
+        dayKey,
+        dayNumber,
+        stageMoves: dailyProgress.stageMoves,
+        stagePars: dailyStages.map((s) => s.parMoves),
+        streak: player.currentStreak,
+      });
+      setShareToast(res.message);
+      window.setTimeout(() => setShareToast(null), 2600);
+    } finally {
+      setSharingDaily(false);
+    }
   };
 
   const currentStudioChapter = Math.floor(studioIdx / 6);
@@ -956,13 +1094,19 @@ export const VellumApp: React.FC = () => {
         ? '#d49a1a'
         : '#8b8173';
 
+  const isNextDayDisabled = dayKey >= todayUtc;
+  const boxMaxWidthClass =
+    sheets.length >= 4
+      ? 'max-w-[min(43vw,calc(100dvh-372px),336px)] sm:max-w-[min(44vw,calc(100dvh-328px),336px)]'
+      : 'max-w-[min(44vw,calc(100dvh-322px),336px)]';
+
   return (
-    <div className="atelier-desk flex h-dvh w-full flex-col items-center justify-between overflow-hidden px-3 py-2 sm:px-6 sm:py-3.5">
-      <div className="flex h-full w-full max-w-[840px] flex-col justify-between gap-1.5 sm:gap-2.5">
-        {/* 1. Museum Editorial Header */}
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 md:flex-nowrap">
+    <div className="atelier-desk flex h-dvh w-full flex-col items-center justify-between overflow-hidden px-2.5 py-1.5 sm:px-6 sm:py-3">
+      <div className="flex h-full w-full max-w-[840px] flex-col justify-between gap-1 sm:gap-2">
+        {/* 1. Museum Editorial Header (2 compact rows on mobile/modal, 1 clean row on desktop) */}
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-1.5 gap-y-1 min-[800px]:flex-nowrap">
           <div className="order-1 flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-            <h1 className="font-editorial text-lg leading-none font-semibold tracking-[0.06em] text-[#1e1b18] uppercase sm:text-[25px]">
+            <h1 className="font-editorial text-base leading-none font-semibold tracking-[0.06em] text-[#1e1b18] uppercase sm:text-[24px]">
               VELLUM
             </h1>
 
@@ -970,29 +1114,31 @@ export const VellumApp: React.FC = () => {
               <button
                 type="button"
                 onClick={() => loadLevel('daily', dailyIdx)}
-                className={`icon-press rounded-full px-2 py-0.5 ${
+                className={`icon-press rounded-full px-1.5 py-0.5 sm:px-2 ${
                   playMode === 'daily'
                     ? 'bg-[#1e1b18] text-[#f6f1e6]'
                     : 'text-[#5b5349] hover:text-[#1e1b18]'
                 }`}
               >
-                Daily #{String(dayNumber).padStart(3, '0')}
+                <span className="sm:hidden">Daily</span>
+                <span className="hidden sm:inline">Daily #{String(dayNumber).padStart(3, '0')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => loadLevel('studio', studioIdx)}
-                className={`icon-press rounded-full px-2 py-0.5 ${
+                className={`icon-press rounded-full px-1.5 py-0.5 sm:px-2 ${
                   playMode === 'studio'
                     ? 'bg-[#1e1b18] text-[#f6f1e6]'
                     : 'text-[#5b5349] hover:text-[#1e1b18]'
                 }`}
               >
-                Studio 18
+                <span className="sm:hidden">Studio</span>
+                <span className="hidden sm:inline">Studio 18</span>
               </button>
               <button
                 type="button"
                 onClick={() => loadLevel('community', communityIdx)}
-                className={`icon-press rounded-full px-2 py-0.5 ${
+                className={`icon-press rounded-full px-1.5 py-0.5 sm:px-2 ${
                   playMode === 'community'
                     ? 'bg-[#1e1b18] text-[#f6f1e6]'
                     : 'text-[#5b5349] hover:text-[#1e1b18]'
@@ -1003,7 +1149,7 @@ export const VellumApp: React.FC = () => {
             </div>
           </div>
 
-          <nav className="num-tabular order-3 flex w-full shrink-0 items-center justify-center gap-1 md:order-2 md:w-auto md:gap-1.5">
+          <nav className="num-tabular order-3 flex shrink-0 items-center gap-0.5 min-[800px]:order-2 sm:gap-1">
             {playMode === 'daily' ? (
               <>
                 <button
@@ -1023,7 +1169,7 @@ export const VellumApp: React.FC = () => {
                       key={st.id}
                       type="button"
                       onClick={() => loadLevel('daily', idx)}
-                      className={`icon-press relative flex h-6.5 w-6.5 items-center justify-center rounded-full border text-[11px] font-semibold sm:h-7.5 sm:w-7.5 sm:text-xs ${
+                      className={`icon-press relative flex h-6 w-6 items-center justify-center rounded-full border text-[10.5px] font-semibold sm:h-7 sm:w-7 sm:text-xs ${
                         active
                           ? 'border-[#1e1b18] bg-[#1e1b18] text-[#f6f1e6]'
                           : done
@@ -1041,9 +1187,10 @@ export const VellumApp: React.FC = () => {
                 })}
                 <button
                   type="button"
+                  disabled={isNextDayDisabled}
                   onClick={() => handleChangeDay(1)}
-                  className="icon-press flex h-6 w-6 items-center justify-center rounded-full text-[#4d463c] hover:bg-[#1e1b18]/8"
-                  title="Next day"
+                  className="icon-press flex h-6 w-6 items-center justify-center rounded-full text-[#4d463c] hover:bg-[#1e1b18]/8 disabled:cursor-not-allowed disabled:opacity-25"
+                  title={isNextDayDisabled ? 'Today is the latest daily exhibition' : 'Next day'}
                   aria-label="Next day"
                 >
                   <CaretRight size={12} weight="bold" />
@@ -1070,7 +1217,7 @@ export const VellumApp: React.FC = () => {
                       key={st.id}
                       type="button"
                       onClick={() => loadLevel('studio', idx)}
-                      className={`icon-press relative flex h-6.5 w-6.5 items-center justify-center rounded-full border text-[10.5px] font-semibold sm:h-7.5 sm:w-7.5 sm:text-xs ${
+                      className={`icon-press relative flex h-6 w-6 items-center justify-center rounded-full border text-[10px] font-semibold sm:h-7 sm:w-7 sm:text-xs ${
                         active
                           ? 'border-[#1e1b18] bg-[#1e1b18] text-[#f6f1e6]'
                           : done
@@ -1097,7 +1244,7 @@ export const VellumApp: React.FC = () => {
                 </button>
               </>
             ) : (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() =>
@@ -1106,12 +1253,12 @@ export const VellumApp: React.FC = () => {
                       (communityIdx - 1 + communityLevels.length) % communityLevels.length
                     )
                   }
-                  className="craft-btn flex h-7 w-7 items-center justify-center rounded-full"
+                  className="craft-btn flex h-6 w-6 items-center justify-center rounded-full sm:h-7 sm:w-7"
                   aria-label="Previous community shadowbox"
                 >
                   <CaretLeft size={12} weight="bold" />
                 </button>
-                <span className="rounded-full border border-[#3a2e1e]/15 bg-[#f7f3ea] px-2.5 py-1 text-[11px] font-bold text-[#1e1b18]">
+                <span className="rounded-full border border-[#3a2e1e]/15 bg-[#f7f3ea] px-2 py-0.5 text-[10.5px] font-bold text-[#1e1b18] sm:px-2.5 sm:text-[11px]">
                   {communityIdx + 1}/{communityLevels.length}
                 </span>
                 <button
@@ -1119,7 +1266,7 @@ export const VellumApp: React.FC = () => {
                   onClick={() =>
                     loadLevel('community', (communityIdx + 1) % communityLevels.length)
                   }
-                  className="craft-btn flex h-7 w-7 items-center justify-center rounded-full"
+                  className="craft-btn flex h-6 w-6 items-center justify-center rounded-full sm:h-7 sm:w-7"
                   aria-label="Next community shadowbox"
                 >
                   <CaretRight size={12} weight="bold" />
@@ -1127,17 +1274,17 @@ export const VellumApp: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowComposer(true)}
-                  className="craft-btn-ink flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-bold"
+                  className="craft-btn-ink flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold sm:px-3 sm:py-1 sm:text-[11px]"
                 >
-                  <Plus size={12} weight="bold" />
+                  <Plus size={11} weight="bold" />
                   <span>Compose</span>
                 </button>
               </div>
             )}
           </nav>
 
-          {/* Right Circular Atelier Icons (3D Explode, Compare, Undo, Gallery, Report, Mute) */}
-          <div className="order-2 flex shrink-0 items-center gap-1 md:order-3 md:gap-1.5">
+          {/* Play Tools (Row 2 right on mobile/modal, right cluster on desktop) */}
+          <div className="order-4 flex shrink-0 items-center gap-1 min-[800px]:order-3">
             <button
               type="button"
               onClick={() => {
@@ -1148,7 +1295,7 @@ export const VellumApp: React.FC = () => {
                 });
                 playVellumSlide(1.05);
               }}
-              className={`icon-press flex h-7 w-7 items-center justify-center rounded-full border sm:h-8 sm:w-8 ${
+              className={`icon-press flex h-6 w-6 items-center justify-center rounded-full border sm:h-7.5 sm:w-7.5 ${
                 view3D
                   ? 'border-[#1e1b18] bg-[#1e1b18] text-[#f6f1e6]'
                   : 'border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8'
@@ -1156,7 +1303,7 @@ export const VellumApp: React.FC = () => {
               title="Toggle 3D Exploded Layer Stack"
               aria-label="Toggle 3D Layer Stack"
             >
-              <Stack size={14} weight="bold" />
+              <Stack size={13} weight="bold" />
             </button>
 
             <button
@@ -1166,7 +1313,7 @@ export const VellumApp: React.FC = () => {
                 setShowCompare((v) => !v);
               }}
               disabled={solved}
-              className={`icon-press flex h-7 w-7 items-center justify-center rounded-full border sm:h-8 sm:w-8 ${
+              className={`icon-press flex h-6 w-6 items-center justify-center rounded-full border sm:h-7.5 sm:w-7.5 ${
                 showCompare
                   ? 'border-[#1e1b18] bg-[#1e1b18] text-[#f6f1e6]'
                   : 'border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8 disabled:opacity-35'
@@ -1174,38 +1321,55 @@ export const VellumApp: React.FC = () => {
               title="Toggle Diff Highlight Compare (or hold Space)"
               aria-label="Compare Diff Highlight"
             >
-              <Columns size={14} weight="bold" />
+              <Columns size={13} weight="bold" />
             </button>
 
             <button
               type="button"
               onClick={handleUndo}
               disabled={solved || undoStack.length === 0}
-              className="icon-press flex h-7 w-7 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8 disabled:opacity-30 sm:h-8 sm:w-8"
+              className="icon-press flex h-6 w-6 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8 disabled:opacity-30 sm:h-7.5 sm:w-7.5"
               title="Undo last move (Z)"
               aria-label="Undo last move"
             >
-              <ArrowUUpLeft size={14} weight="bold" />
+              <ArrowUUpLeft size={13} weight="bold" />
             </button>
+          </div>
 
+          {/* Global Atelier Tools (Row 1 right on mobile/modal, right end on desktop) */}
+          <div className="order-2 flex shrink-0 items-center gap-1 min-[800px]:order-4">
             <button
               type="button"
               onClick={() => setShowGallery(true)}
-              className="icon-press flex h-7 w-7 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8 sm:h-8 sm:w-8"
+              className="icon-press flex h-6 w-6 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8 sm:h-7.5 sm:w-7.5"
               title="Browse All Shadowboxes & Create"
               aria-label="Shadowbox Catalog"
             >
-              <SquaresFour size={14} weight="bold" />
+              <SquaresFour size={13} weight="bold" />
             </button>
 
             <button
               type="button"
               onClick={() => setShowReport(true)}
-              className="icon-press flex h-7 w-7 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8 sm:h-8 sm:w-8"
+              className="icon-press flex h-6 w-6 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8 sm:h-7.5 sm:w-7.5"
               title="Atelier Folio Report"
               aria-label="Atelier Folio Report"
             >
-              <Trophy size={14} weight="regular" />
+              <Trophy size={13} weight="regular" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowGuide((v) => !v)}
+              className={`icon-press flex h-6 w-6 items-center justify-center rounded-full border sm:h-7.5 sm:w-7.5 ${
+                showGuide
+                  ? 'border-[#1e1b18] bg-[#1e1b18] text-[#f6f1e6]'
+                  : 'border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8'
+              }`}
+              title="Quick Guide · Materials & Controls"
+              aria-label="Quick Guide"
+            >
+              <Question size={13} weight="bold" />
             </button>
 
             <button
@@ -1215,21 +1379,21 @@ export const VellumApp: React.FC = () => {
                 setMuted(next);
                 setSoundMuted(next);
               }}
-              className="icon-press flex h-7 w-7 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8 sm:h-8 sm:w-8"
+              className="icon-press flex h-6 w-6 items-center justify-center rounded-full border border-[#1e1b18]/45 text-[#1e1b18] hover:bg-[#1e1b18]/8 sm:h-7.5 sm:w-7.5"
               title={muted ? 'Unmute paper acoustics' : 'Mute paper acoustics'}
               aria-label={muted ? 'Unmute paper acoustics' : 'Mute paper acoustics'}
             >
-              {muted ? <SpeakerSlash size={13} weight="bold" /> : <SpeakerHigh size={13} weight="bold" />}
+              {muted ? <SpeakerSlash size={12} weight="bold" /> : <SpeakerHigh size={12} weight="bold" />}
             </button>
           </div>
         </header>
 
         {/* 2. Twin Pale-Ash Museum Shadowboxes */}
-        <main className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 sm:gap-2">
+        <main className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 sm:gap-2">
           <div className="flex w-full max-w-[740px] items-center justify-between gap-2 px-0.5">
             <div className="min-w-0">
               <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs">
-                <span className="num-tabular text-[10px] font-bold tracking-[0.12em] text-[#6e665b] uppercase">
+                <span className="num-tabular text-[9.5px] font-bold tracking-[0.11em] text-[#6e665b] uppercase sm:text-[10px]">
                   {playMode === 'community'
                     ? 'Community'
                     : currentLevel.chapterLabel
@@ -1237,26 +1401,26 @@ export const VellumApp: React.FC = () => {
                       : `Plate ${currentLevel.catalogCode}`}
                 </span>
                 <span className="text-[#b6ad9f]">·</span>
-                <span className="font-editorial text-[15px] leading-tight font-semibold text-[#1e1b18] italic sm:text-[17px]">
+                <span className="font-editorial text-[14px] leading-tight font-semibold text-[#1e1b18] italic sm:text-[17px]">
                   «{currentLevel.stageName}»
                 </span>
                 {currentLevel.allowInvert && (
-                  <span className="rounded-full bg-[#1e1b18]/10 px-2 py-0.5 text-[10px] font-bold text-[#1e1b18]">
+                  <span className="rounded-full bg-[#1e1b18]/10 px-1.5 py-0.5 text-[9.5px] font-bold text-[#1e1b18] sm:px-2 sm:text-[10px]">
                     ◩ Window Mat
                   </span>
                 )}
                 {currentLevel.allowFlip && (
-                  <span className="rounded-full bg-[#5e2e87]/12 px-2 py-0.5 text-[10px] font-bold text-[#5e2e87]">
+                  <span className="rounded-full bg-[#5e2e87]/12 px-1.5 py-0.5 text-[9.5px] font-bold text-[#5e2e87] sm:px-2 sm:text-[10px]">
                     ⇄ Flip
                   </span>
                 )}
                 {currentLevel.allowColorSwap && (
-                  <span className="rounded-full bg-[#1d55ca]/12 px-2 py-0.5 text-[10px] font-bold text-[#1d55ca]">
+                  <span className="rounded-full bg-[#1d55ca]/12 px-1.5 py-0.5 text-[9.5px] font-bold text-[#1d55ca] sm:px-2 sm:text-[10px]">
                     ⇄ Pigment Swap
                   </span>
                 )}
               </div>
-              <p className="truncate text-[11px] text-[#645c52]">
+              <p className="truncate text-[10.5px] text-[#645c52] sm:text-[11px]">
                 {statusToast
                   ? statusToast
                   : hintBanner
@@ -1269,28 +1433,39 @@ export const VellumApp: React.FC = () => {
               </p>
             </div>
 
-            <div className="num-tabular flex shrink-0 items-center gap-2 text-[11px] font-semibold text-[#5a5349]">
+            <div className="num-tabular flex shrink-0 items-center gap-1.5 text-[10.5px] font-semibold text-[#5a5349] sm:gap-2 sm:text-[11px]">
               {activeCommunityItem && (
-                <button
-                  type="button"
-                  onClick={handleUpvoteActiveCommunity}
-                  className={`icon-press flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
-                    communityProgress.upvotedIds.includes(activeCommunityItem.id)
-                      ? 'border-[#e04231]/40 bg-[#e04231]/12 text-[#c23323]'
-                      : 'border-[#3a2e1e]/18 bg-[#f7f3ea] text-[#3a342c] hover:border-[#e04231]/45'
-                  }`}
-                  title="Upvote this Redditor's shadowbox"
-                >
-                  <Heart
-                    size={12}
-                    weight={
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCommunityLink(activeCommunityItem)}
+                    className="icon-press flex items-center gap-1 rounded-full border border-[#3a2e1e]/18 bg-[#f7f3ea] px-2 py-0.5 text-[10.5px] font-bold text-[#3a342c] hover:border-[#1e1b18]/45"
+                    title="Copy playable ?box= challenge link"
+                  >
+                    <LinkSimple size={12} weight="bold" />
+                    <span className="hidden sm:inline">Copy Link</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleUpvoteActiveCommunity}
+                    className={`icon-press flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${
                       communityProgress.upvotedIds.includes(activeCommunityItem.id)
-                        ? 'fill'
-                        : 'regular'
-                    }
-                  />
-                  <span>{activeCommunityItem.upvotes}</span>
-                </button>
+                        ? 'border-[#e04231]/40 bg-[#e04231]/12 text-[#c23323]'
+                        : 'border-[#3a2e1e]/18 bg-[#f7f3ea] text-[#3a342c] hover:border-[#e04231]/45'
+                    }`}
+                    title="Upvote this Redditor's shadowbox"
+                  >
+                    <Heart
+                      size={12}
+                      weight={
+                        communityProgress.upvotedIds.includes(activeCommunityItem.id)
+                          ? 'fill'
+                          : 'regular'
+                      }
+                    />
+                    <span>{activeCommunityItem.upvotes}</span>
+                  </button>
+                </>
               )}
               <span>
                 Moves {movesUsed}/{currentLevel.parMoves}
@@ -1298,15 +1473,15 @@ export const VellumApp: React.FC = () => {
             </div>
           </div>
 
-          <div className="grid w-full max-w-[740px] grid-cols-2 gap-3 sm:gap-7">
+          <div className="grid w-full max-w-[740px] grid-cols-2 gap-2.5 sm:gap-7">
             <div className="flex flex-col items-center gap-1 sm:gap-1.5">
-              <div className="flex w-full max-w-[min(44vw,calc(100dvh-322px),336px)] flex-col items-center gap-1">
-                <div className="flex h-4 items-center text-[10px] font-bold tracking-[0.16em] text-[#3a342c] uppercase sm:text-[11px]">
+              <div className={`flex w-full ${boxMaxWidthClass} flex-col items-center gap-1`}>
+                <div className="flex h-3.5 items-center text-[9.5px] font-bold tracking-[0.15em] text-[#3a342c] uppercase sm:h-4 sm:text-[11px]">
                   TARGET BOX
                 </div>
                 <div className="h-[2.5px] w-full rounded-full bg-[#3a2e1e]/10" aria-hidden="true" />
               </div>
-              <div className="w-full max-w-[min(44vw,calc(100dvh-322px),336px)]">
+              <div className={`w-full ${boxMaxWidthClass}`}>
                 <ShadowboxCanvas
                   sheets={currentLevel.targetSheets}
                   ariaLabel={`Target Shadowbox: ${currentLevel.stageName}`}
@@ -1316,13 +1491,13 @@ export const VellumApp: React.FC = () => {
 
             <div className="flex flex-col items-center gap-1 sm:gap-1.5">
               {/* Living Alignment Caption + Smooth Progress Hairline + Floating +Delta% Pulse */}
-              <div className="relative flex w-full max-w-[min(44vw,calc(100dvh-322px),336px)] flex-col items-center gap-1">
+              <div className={`relative flex w-full ${boxMaxWidthClass} flex-col items-center gap-1`}>
                 <div
-                  className={`num-tabular flex h-4 items-center gap-1.5 text-[10px] font-bold tracking-[0.16em] uppercase transition-colors sm:text-[11px] ${
+                  className={`num-tabular flex h-3.5 items-center gap-1 text-[9.5px] font-bold tracking-[0.14em] uppercase transition-colors sm:h-4 sm:gap-1.5 sm:text-[11px] ${
                     solved ? 'text-[#148052]' : 'text-[#3a342c]'
                   }`}
                 >
-                  <span>
+                  <span className="truncate">
                     {replayVisibleCount !== null
                       ? `ASSEMBLING 0${replayVisibleCount}/0${sheets.length}`
                       : view3D
@@ -1334,7 +1509,7 @@ export const VellumApp: React.FC = () => {
                   {matchDeltaPulse && !solved && (
                     <span
                       key={matchDeltaPulse.key}
-                      className="delta-badge-anim rounded-full bg-[#148052]/14 px-1.5 py-0.2 text-[9.5px] font-bold tracking-normal text-[#148052]"
+                      className="delta-badge-anim shrink-0 rounded-full bg-[#148052]/14 px-1.5 py-0.2 text-[9px] font-bold tracking-normal text-[#148052]"
                     >
                       +{matchDeltaPulse.delta}%
                     </span>
@@ -1354,7 +1529,7 @@ export const VellumApp: React.FC = () => {
                 </div>
               </div>
 
-              <div className="w-full max-w-[min(44vw,calc(100dvh-322px),336px)]">
+              <div className={`w-full ${boxMaxWidthClass}`}>
                 <ShadowboxCanvas
                   sheets={displayedStudioSheets}
                   compareSheets={currentLevel.targetSheets}
@@ -1376,9 +1551,9 @@ export const VellumApp: React.FC = () => {
         </main>
 
         {/* 3. Bottom Framed "PAPER SHEETS · BACK → FRONT" Direct-Manipulation Tray */}
-        <footer className="relative mx-auto w-full max-w-[740px] shrink-0 pt-1.5 sm:pt-2">
+        <footer className="relative mx-auto w-full max-w-[740px] shrink-0 pt-1 sm:pt-2">
           {solved ? (
-            <div className="atelier-card flex flex-col items-center justify-between gap-2.5 rounded-2xl px-4 py-3 sm:flex-row sm:px-5">
+            <div className="atelier-card flex flex-col items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 sm:flex-row sm:px-5 sm:py-3">
               <div className="flex min-w-0 items-center gap-2.5">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#148052] text-[#f6f1e6]">
                   <Check size={16} weight="bold" />
@@ -1401,24 +1576,36 @@ export const VellumApp: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex w-full shrink-0 items-center gap-1.5 sm:w-auto">
+              <div className="flex w-full min-w-0 shrink-0 items-center gap-1.5 sm:w-auto">
                 <button
                   type="button"
                   onClick={() => {
+                    unlockAudio();
                     setView3D(false);
                     setReplayVisibleCount(1);
                     playVellumSlide(0.95);
                   }}
-                  className="craft-btn flex items-center justify-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold"
+                  className="craft-btn flex shrink-0 items-center justify-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold"
                   title="Watch layer-by-layer assembly"
                 >
                   <Play size={12} weight="fill" />
                   <span>Watch Stack</span>
                 </button>
+                {activeCommunityItem && (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCommunityLink(activeCommunityItem)}
+                    className="craft-btn flex shrink-0 items-center justify-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold"
+                    title="Copy playable ?box= challenge link"
+                  >
+                    <LinkSimple size={12} weight="bold" />
+                    <span className="hidden sm:inline">Copy Link</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => loadLevel(playMode, activeStageIndex, true)}
-                  className="craft-btn flex items-center justify-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold"
+                  className="craft-btn flex shrink-0 items-center justify-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold"
                 >
                   <ArrowCounterClockwise size={12} weight="bold" />
                   <span>Retry</span>
@@ -1432,27 +1619,27 @@ export const VellumApp: React.FC = () => {
                       setShowReport(true);
                     }
                   }}
-                  className="craft-btn-ink flex flex-1 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold sm:flex-initial"
+                  className="craft-btn-ink flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold sm:flex-initial sm:px-4"
                 >
-                  <span>
+                  <span className="truncate">
                     {activeStageIndex < activeStages.length - 1
                       ? `Next: ${activeStages[activeStageIndex + 1]!.stageName}`
                       : 'View Folio'}
                   </span>
-                  <ArrowRight size={14} weight="bold" />
+                  <ArrowRight size={14} weight="bold" className="shrink-0" />
                 </button>
               </div>
             </div>
           ) : (
-            <div className="relative rounded-xl border border-[#1e1b18]/26 bg-[#ece7dc]/50 px-2 pt-3 pb-2 sm:px-3 sm:pt-3.5 sm:pb-2.5">
+            <div className="relative rounded-xl border border-[#1e1b18]/26 bg-[#ece7dc]/50 px-1.5 pt-2.5 pb-1.5 sm:px-3 sm:pt-3.5 sm:pb-2.5">
               <div className="pointer-events-none absolute -top-2.5 right-0 left-0 flex items-center justify-center">
-                <span className="bg-[#ece7dc] px-2.5 text-[10px] font-bold tracking-[0.16em] text-[#2e2923] uppercase">
+                <span className="bg-[#ece7dc] px-2 text-[9.5px] font-bold tracking-[0.15em] text-[#2e2923] uppercase sm:px-2.5 sm:text-[10px]">
                   PAPER SHEETS · BACK → FRONT
                 </span>
               </div>
 
               <div
-                className={`grid gap-1.5 sm:gap-2.5 ${
+                className={`grid gap-1 sm:gap-2 ${
                   sheets.length <= 3
                     ? 'grid-cols-3'
                     : sheets.length === 4
@@ -1469,6 +1656,11 @@ export const VellumApp: React.FC = () => {
                     pointerDrag?.sheetId === sheet.id && pointerDrag.committed;
                   const fillHex = getPigmentHex(sheet.pigment, sheet.material);
                   const visualDeg = cumulativeAngles[sheet.id] ?? sheet.rotation * 90;
+                  const useCompactPill = sheets.length === 5;
+                  const fullMaterial = getMaterialLabel(sheet.pigment, sheet.material);
+                  const compactMaterial = getCompactMaterialLabel(sheet.pigment, sheet.material);
+                  const thumbMaskId = `${thumbMaskPrefix}-card-${idx}`;
+                  const sheetName = getSheetDisplayName(sheet);
 
                   return (
                     <div
@@ -1488,18 +1680,23 @@ export const VellumApp: React.FC = () => {
                       style={
                         isDraggingThis
                           ? {
-                              transform: `translate3d(${pointerDrag.dx}px, ${pointerDrag.dy * 0.35 - 4}px, 0) scale(1.04)`,
+                              transform: `translate3d(${pointerDrag.dx}px, ${
+                                pointerDrag.isMultiRow
+                                  ? pointerDrag.dy - 4
+                                  : pointerDrag.dy * 0.35 - 4
+                              }px, 0) scale(1.04)`,
                               zIndex: 30,
                             }
                           : undefined
                       }
-                      className={`group relative flex touch-none flex-col justify-between rounded-lg border p-1.5 select-none sm:p-2 ${
+                      title={sheetName}
+                      className={`group relative flex touch-none flex-col justify-between rounded-lg border p-1 select-none sm:p-2 ${
                         isDraggingThis
                           ? 'sheet-card-dragging cursor-grabbing'
                           : 'sheet-card-spring cursor-grab shadow-[0_2px_6px_rgba(32,24,14,0.06)]'
                       } ${
                         isCutout
-                          ? 'border-[#62594e]/35 bg-[#d5cec2]'
+                          ? 'border-[#544a3e]/45 bg-[#cbc2b2]'
                           : 'border-[#3a2e1e]/20 bg-[#f7f3ea]'
                       } ${
                         isHighlighted
@@ -1513,27 +1710,30 @@ export const VellumApp: React.FC = () => {
                     >
                       <div className="flex items-center justify-between gap-0.5">
                         <div className="flex min-w-0 items-baseline gap-1">
-                          <span className="num-tabular shrink-0 text-[10px] font-bold text-[#2b2620] sm:text-xs">
+                          <span className="num-tabular shrink-0 text-[9.5px] font-bold text-[#2b2620] sm:text-xs">
                             0{idx + 1}
                           </span>
                           {sheet.layerLabel && (
-                            <span className="hidden truncate text-[9.5px] font-medium text-[#6c6459] sm:inline">
+                            <span
+                              className="truncate text-[8.5px] font-medium text-[#5c5449] sm:text-[9.5px]"
+                              title={sheet.layerLabel}
+                            >
                               {sheet.layerLabel}
                             </span>
                           )}
                         </div>
 
-                        <div className="flex items-center gap-0.5">
+                        <div className="flex shrink-0 items-center gap-0.5">
                           <button
                             type="button"
                             data-no-drag="true"
                             onClick={() => handleMoveSheet(idx, idx - 1)}
                             disabled={idx === 0}
-                            className="icon-press flex h-5 w-4.5 items-center justify-center rounded text-[#2b2620] hover:bg-[#1e1b18]/10 disabled:opacity-25 sm:h-5.5 sm:w-5"
+                            className="icon-press flex h-4.5 w-4 items-center justify-center rounded text-[#2b2620] hover:bg-[#1e1b18]/10 disabled:opacity-25 sm:h-5.5 sm:w-5"
                             title="Move deeper (behind)"
                             aria-label={`Move sheet ${idx + 1} back`}
                           >
-                            <CaretLeft size={11} weight="bold" />
+                            <CaretLeft size={10.5} weight="bold" />
                           </button>
 
                           <button
@@ -1541,25 +1741,25 @@ export const VellumApp: React.FC = () => {
                             data-no-drag="true"
                             onClick={() => handleMoveSheet(idx, idx + 1)}
                             disabled={idx === sheets.length - 1}
-                            className="icon-press flex h-5 w-4.5 items-center justify-center rounded text-[#2b2620] hover:bg-[#1e1b18]/10 disabled:opacity-25 sm:h-5.5 sm:w-5"
+                            className="icon-press flex h-4.5 w-4 items-center justify-center rounded text-[#2b2620] hover:bg-[#1e1b18]/10 disabled:opacity-25 sm:h-5.5 sm:w-5"
                             title="Move closer (in front)"
                             aria-label={`Move sheet ${idx + 1} forward`}
                           >
-                            <CaretRight size={11} weight="bold" />
+                            <CaretRight size={10.5} weight="bold" />
                           </button>
                         </div>
                       </div>
 
                       {/* Middle Row: Spring-Animated Colored Cut-Paper Thumbnail + Right-Edge Vertical Micro-Toolbar */}
-                      <div className="my-0.5 flex items-center justify-between gap-1 sm:my-1">
+                      <div className="my-0.5 flex items-center justify-between gap-0.5 sm:my-1 sm:gap-1">
                         <button
                           type="button"
                           onClick={() => {
                             if (justDraggedRef.current) return;
                             handleRotateSheet(sheet.id);
                           }}
-                          className="icon-press mx-auto flex h-10 w-10 items-center justify-center rounded-md sm:h-15 sm:w-15"
-                          title={`Tap to rotate ${getSheetDisplayName(sheet)} (${sheet.rotation * 90}°) · Drag card left/right to reorder`}
+                          className="icon-press mx-auto flex h-9 w-9 items-center justify-center rounded-md sm:h-14 sm:w-14"
+                          title={`Tap to rotate ${sheetName} · Drag card to reorder`}
                         >
                           <div
                             className="sheet-thumb-spring h-full w-full"
@@ -1571,24 +1771,37 @@ export const VellumApp: React.FC = () => {
                           >
                             <svg
                               viewBox="0 0 240 240"
-                              className="h-full w-full overflow-visible drop-shadow-[1px_2px_2px_rgba(30,22,12,0.22)]"
+                              className={`h-full w-full overflow-visible ${
+                                isCutout
+                                  ? 'drop-shadow-[1px_2px_2px_rgba(30,22,12,0.34)]'
+                                  : 'drop-shadow-[1px_2px_2px_rgba(30,22,12,0.22)]'
+                              }`}
                             >
                               {sheet.inverted ? (
-                                <path
-                                  d={`${INVERT_FRAME_SVG} ${getSheetSvgPath(sheet)}`}
-                                  fillRule="evenodd"
-                                  fill={isCutout ? '#F7F3EA' : fillHex}
-                                  fillOpacity={sheet.material === 'vellum' ? 0.84 : 1}
-                                  stroke={isCutout ? 'rgba(64,52,36,0.32)' : 'rgba(30,22,12,0.12)'}
-                                  strokeWidth={3}
-                                />
+                                <>
+                                  <defs>
+                                    <mask id={thumbMaskId}>
+                                      <path d={INVERT_FRAME_SVG} fill="white" />
+                                      <path d={getSheetSvgPath(sheet)} fill="black" fillRule="nonzero" />
+                                    </mask>
+                                  </defs>
+                                  <path
+                                    d={INVERT_FRAME_SVG}
+                                    mask={`url(#${thumbMaskId})`}
+                                    fill={isCutout ? '#FFFDF8' : fillHex}
+                                    fillOpacity={sheet.material === 'vellum' ? 0.84 : 1}
+                                    stroke={isCutout ? '#2e261c' : 'rgba(30,22,12,0.16)'}
+                                    strokeWidth={isCutout ? 4.5 : 3}
+                                  />
+                                </>
                               ) : (
                                 <path
                                   d={getSheetSvgPath(sheet)}
-                                  fill={isCutout ? '#F7F3EA' : fillHex}
+                                  fillRule="nonzero"
+                                  fill={isCutout ? '#FFFDF8' : fillHex}
                                   fillOpacity={sheet.material === 'vellum' ? 0.84 : 1}
-                                  stroke={isCutout ? 'rgba(64,52,36,0.34)' : 'rgba(30,22,12,0.10)'}
-                                  strokeWidth={3}
+                                  stroke={isCutout ? '#2e261c' : 'rgba(30,22,12,0.12)'}
+                                  strokeWidth={isCutout ? 4.5 : 3}
                                 />
                               )}
                             </svg>
@@ -1600,11 +1813,11 @@ export const VellumApp: React.FC = () => {
                             type="button"
                             data-no-drag="true"
                             onClick={() => handleRotateSheet(sheet.id)}
-                            className="icon-press flex h-5 w-5 items-center justify-center rounded text-[#1e1b18] hover:bg-[#1e1b18]/12 sm:h-5.5 sm:w-5.5"
-                            title={`Rotate ${getSheetDisplayName(sheet)} 90°`}
-                            aria-label={`Rotate ${getSheetDisplayName(sheet)} 90 degrees`}
+                            className="icon-press flex h-4.5 w-4.5 items-center justify-center rounded text-[#1e1b18] hover:bg-[#1e1b18]/12 sm:h-5.5 sm:w-5.5"
+                            title={`Rotate ${sheetName} 90° clockwise`}
+                            aria-label={`Rotate ${sheetName} 90 degrees`}
                           >
-                            <ArrowClockwise size={11.5} weight="bold" />
+                            <ArrowClockwise size={11} weight="bold" />
                           </button>
 
                           {currentLevel.allowFlip && isSheetStrictlyChiral(sheet) && (
@@ -1612,15 +1825,15 @@ export const VellumApp: React.FC = () => {
                               type="button"
                               data-no-drag="true"
                               onClick={() => handleFlipSheet(sheet.id)}
-                              className={`icon-press flex h-5 w-5 items-center justify-center rounded sm:h-5.5 sm:w-5.5 ${
+                              className={`icon-press flex h-4.5 w-4.5 items-center justify-center rounded sm:h-5.5 sm:w-5.5 ${
                                 sheet.flipped
                                   ? 'bg-[#5e2e87] text-[#f6f1e6]'
                                   : 'text-[#1e1b18] hover:bg-[#1e1b18]/12'
                               }`}
                               title="Flip asymmetric silhouette horizontally (⇄)"
-                              aria-label={`Flip ${getSheetDisplayName(sheet)} horizontally`}
+                              aria-label={`Flip ${sheetName} horizontally`}
                             >
-                              <ArrowsLeftRight size={11} weight="bold" />
+                              <ArrowsLeftRight size={10.5} weight="bold" />
                             </button>
                           )}
 
@@ -1629,15 +1842,15 @@ export const VellumApp: React.FC = () => {
                               type="button"
                               data-no-drag="true"
                               onClick={() => handleInvertSheet(sheet.id)}
-                              className={`icon-press flex h-5 w-5 items-center justify-center rounded sm:h-5.5 sm:w-5.5 ${
+                              className={`icon-press flex h-4.5 w-4.5 items-center justify-center rounded sm:h-5.5 sm:w-5.5 ${
                                 sheet.inverted
                                   ? 'bg-[#1e1b18] text-[#f6f1e6]'
                                   : 'text-[#1e1b18] hover:bg-[#1e1b18]/12'
                               }`}
                               title="Toggle Window Mat Invert (◩)"
-                              aria-label={`Invert ${getSheetDisplayName(sheet)} window mat`}
+                              aria-label={`Invert ${sheetName} window mat`}
                             >
-                              <SquareHalf size={11.5} weight="fill" />
+                              <SquareHalf size={11} weight="fill" />
                             </button>
                           )}
                         </div>
@@ -1655,23 +1868,25 @@ export const VellumApp: React.FC = () => {
                             handleRotateSheet(sheet.id);
                           }
                         }}
-                        className={`icon-press flex w-full items-center justify-center gap-1 rounded-full border px-1 py-0.5 text-[9px] font-semibold tracking-tight sm:text-[10px] ${
+                        className={`icon-press flex w-full items-center justify-center gap-0.5 rounded-full border px-1 py-0.5 text-[8.5px] leading-tight font-semibold tracking-tight sm:gap-1 sm:text-[9.5px] ${
                           currentLevel.allowColorSwap
                             ? isSwapSelected
                               ? 'border-[#e04231] bg-[#e04231] text-[#fffaf2]'
                               : 'border-[#1e1b18]/25 bg-[#1e1b18]/6 text-[#1e1b18] hover:bg-[#1e1b18]/14'
-                            : 'border-[#1e1b18]/18 bg-[#faf6ee]/80 text-[#2b2620]'
+                            : 'border-[#1e1b18]/18 bg-[#faf6ee]/88 text-[#2b2620]'
                         }`}
                         title={
-                          sheet.material === 'vellum'
-                            ? 'Translucent Vellum — blends colors with sheets below'
+                          `${fullMaterial} — ` +
+                          (sheet.material === 'vellum'
+                            ? 'Translucent Vellum blends colors with sheets below'
                             : sheet.material === 'card'
-                              ? 'Opaque Cardstock — covers sheets below & casts shadow'
-                              : 'Cream Cutout — carves negative space back to cream matboard'
+                              ? 'Opaque Cardstock covers sheets below & casts shadow'
+                              : 'Cream Cutout carves negative space back to cream matboard')
                         }
+                        aria-label={`${sheetName}: ${fullMaterial}`}
                       >
                         <span
-                          className={`h-2 w-2 shrink-0 border border-[#1e1b18]/30 sm:h-2.5 sm:w-2.5 ${
+                          className={`h-2 w-2 shrink-0 border border-[#1e1b18]/35 sm:h-2.5 sm:w-2.5 ${
                             sheet.material === 'card' ? 'rounded-[2px]' : 'rounded-full'
                           }`}
                           style={{
@@ -1681,11 +1896,16 @@ export const VellumApp: React.FC = () => {
                                 : fillHex,
                           }}
                         />
-                        <span className="truncate">
-                          {getMaterialLabel(sheet.pigment, sheet.material)}
-                        </span>
+                        {useCompactPill ? (
+                          <span className="whitespace-nowrap">{compactMaterial}</span>
+                        ) : (
+                          <>
+                            <span className="whitespace-nowrap sm:hidden">{compactMaterial}</span>
+                            <span className="hidden whitespace-nowrap sm:inline">{fullMaterial}</span>
+                          </>
+                        )}
                         {currentLevel.allowColorSwap && (
-                          <Swap size={10} weight="bold" className="shrink-0 opacity-75" />
+                          <Swap size={9.5} weight="bold" className="shrink-0 opacity-75" />
                         )}
                       </button>
                     </div>
@@ -1693,17 +1913,20 @@ export const VellumApp: React.FC = () => {
                 })}
               </div>
 
-              <div className="mt-2 flex items-center justify-between gap-2 px-0.5 text-[11px] text-[#6e665b]">
+              <div className="mt-1.5 flex items-center justify-between gap-2 px-0.5 text-[10.5px] text-[#6e665b] sm:mt-2 sm:text-[11px]">
                 <span className="truncate">
-                  {showOnboardingTip
-                    ? 'Vellum blends · Card covers · Drag any card smoothly left/right to weave depth, or click Studio Box to turn!'
-                    : 'Drag cards smoothly left/right to reorder live · Click Studio Box to turn top sheet'}
+                  <span className="sm:hidden">Drag cards to reorder · Tap box to turn</span>
+                  <span className="hidden sm:inline">
+                    {showOnboardingTip
+                      ? 'Vellum blends · Card covers · Drag cards to reorder · Click box to turn'
+                      : 'Drag cards to reorder depth · Click Studio Box to turn · Space to Compare'}
+                  </span>
                 </span>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
                     onClick={handleHintClick}
-                    className={`craft-btn flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold ${
+                    className={`craft-btn flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10.5px] font-semibold sm:text-[11px] ${
                       hintBanner ? 'border-[#1d55ca]/45 text-[#1d55ca]' : 'text-[#3a342c]'
                     }`}
                   >
@@ -1713,7 +1936,7 @@ export const VellumApp: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => loadLevel(playMode, activeStageIndex, true)}
-                    className="craft-btn flex items-center gap-1 rounded-lg px-2 py-0.5 text-[11px] font-semibold text-[#3a342c]"
+                    className="craft-btn flex items-center gap-1 rounded-lg px-2 py-0.5 text-[10.5px] font-semibold text-[#3a342c] sm:text-[11px]"
                   >
                     <ArrowCounterClockwise size={12} weight="bold" />
                     <span>Reset</span>
@@ -1776,7 +1999,7 @@ export const VellumApp: React.FC = () => {
                 <span className="text-[11px] font-medium">Crafted by Redditors</span>
               </div>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                {communityList.slice(0, 9).map((item, idx) => {
+                {communityList.map((item, idx) => {
                   const done = communityProgress.solvedIds.includes(item.id);
                   const rate = Math.round((item.solves / Math.max(1, item.attempts)) * 100);
                   return (
@@ -1899,6 +2122,83 @@ export const VellumApp: React.FC = () => {
         </div>
       )}
 
+      {/* Quick Guide Popover Modal */}
+      {showGuide && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#181511]/45 p-3 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Vellum Quick Guide"
+          onClick={() => setShowGuide(false)}
+        >
+          <div
+            className="atelier-card relative max-h-[86dvh] w-full max-w-md overflow-y-auto rounded-2xl p-4 text-[#1e1b18] sm:p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setShowGuide(false)}
+              className="craft-btn absolute top-3.5 right-3.5 flex h-8 w-8 items-center justify-center rounded-full"
+              aria-label="Close guide"
+            >
+              <X size={15} weight="bold" />
+            </button>
+
+            <div className="pr-10 text-[10.5px] font-bold tracking-[0.14em] text-[#6e665b] uppercase">
+              Paper Atelier · Quick Guide
+            </div>
+            <h2 className="font-editorial mt-0.5 pr-10 text-xl font-semibold text-[#1e1b18] sm:text-2xl">
+              How Cut-Paper Layers Work
+            </h2>
+
+            <div className="mt-3 space-y-2 text-xs text-[#3a342c]">
+              <div className="rounded-xl border border-[#3a2e1e]/12 bg-[#faf6ee] p-2.5">
+                <div className="font-bold text-[#1e1b18]">Paper Materials</div>
+                <ul className="mt-1 space-y-1 text-[11.5px] leading-snug text-[#564f45]">
+                  <li>
+                    <strong className="text-[#1e1b18]">Vellum (Vel):</strong> Translucent — overlaps
+                    blend pigments (Amber + Cobalt → Emerald, Amber + Vermilion → Persimmon, Cobalt
+                    + Vermilion → Plum, all 3 → Obsidian).
+                  </li>
+                  <li>
+                    <strong className="text-[#1e1b18]">Cardstock (Card):</strong> Opaque matte paper
+                    — completely covers layers underneath and casts a deep shadow.
+                  </li>
+                  <li>
+                    <strong className="text-[#1e1b18]">Cream Cutout (Cut):</strong> Carves crisp
+                    negative space back to the archival cream matboard.
+                  </li>
+                </ul>
+              </div>
+
+              <div className="rounded-xl border border-[#3a2e1e]/12 bg-[#faf6ee] p-2.5">
+                <div className="font-bold text-[#1e1b18]">Special Atelier Tools</div>
+                <ul className="mt-1 space-y-1 text-[11.5px] leading-snug text-[#564f45]">
+                  <li>
+                    <strong className="text-[#1e1b18]">◩ Window Mat:</strong> Inverts a cutout into
+                    a negative paper frame with an aperture opening.
+                  </li>
+                  <li>
+                    <strong className="text-[#5e2e87]">⇄ Flip:</strong> Mirrors asymmetric paper
+                    silhouettes horizontally.
+                  </li>
+                  <li>
+                    <strong className="text-[#1d55ca]">⇄ Pigment Swap:</strong> Tap two bottom
+                    material pills to trade their pigment &amp; finish.
+                  </li>
+                </ul>
+              </div>
+
+              <div className="rounded-xl border border-[#3a2e1e]/12 bg-[#efe9dc]/80 px-2.5 py-2 text-[11px] text-[#4d463c]">
+                <strong>Controls:</strong> Drag cards left/right to weave depth (Back → Front) ·
+                Click Studio Box or ↻ to turn 90° · Hold <strong>Space</strong> to Compare · Press{' '}
+                <strong>Z</strong> to Undo.
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       <ComposerModal
         open={showComposer}
         onPublish={handlePublishCommunity}
@@ -1916,11 +2216,12 @@ export const VellumApp: React.FC = () => {
         leaderboard={leaderboard}
         percentile={percentile}
         shareToast={shareToast}
+        sharing={sharingDaily}
         onSelectDailyStage={(idx) => {
           setShowReport(false);
           loadLevel('daily', idx);
         }}
-        onShareDaily={() => void handleShareDaily()}
+        onShareDaily={handleShareDaily}
         onClose={() => setShowReport(false)}
       />
     </div>

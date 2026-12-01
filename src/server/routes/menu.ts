@@ -1,17 +1,13 @@
 import { Hono } from 'hono';
 import type { UiResponse } from '@devvit/web/shared';
-import { context } from '@devvit/web/server';
 import { createPost } from '../core/post.ts';
 
 export const menu = new Hono();
 
 menu.post('/post-create', async (c) => {
   try {
-    const post = await createPost();
-    return c.json<UiResponse>(
-      { navigateTo: `https://reddit.com/r/${context.subredditName}/comments/${post.id}` },
-      200
-    );
+    const { navigateUrl } = await createPost();
+    return c.json<UiResponse>({ navigateTo: navigateUrl }, 200);
   } catch (error) {
     console.error(`Error creating Vellum post: ${error}`);
     return c.json<UiResponse>({ showToast: 'Failed to create Vellum post' }, 400);

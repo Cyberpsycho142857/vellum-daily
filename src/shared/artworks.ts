@@ -284,7 +284,7 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
     chapterLabel: 'I · Nature & Travel',
     title: 'The Red Fox',
     artMovement: 'After Charley Harper · 04',
-    curatorNote: 'Blend amber undercoat and vermilion ears into a curled persimmon fox beneath emerald pines.',
+    curatorNote: 'Blend amber undercoat and vermilion ears into a curled persimmon fox beneath twilight cobalt pines.',
     parMoves: 6,
     allowFlip: false,
     allowInvert: false,
@@ -468,7 +468,7 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
           { t: 'rect', x: 0.08, y: 0.1, w: 0.84, h: 0.36 },
           { t: 'semi', cx: 0.26, cy: 0.88, r: 0.18, dir: 'up' },
           { t: 'semi', cx: 0.58, cy: 0.88, r: 0.18, dir: 'up' },
-          { t: 'semi', cx: 0.82, cy: 0.88, r: 0.14, dir: 'up' },
+          { t: 'semi', cx: 0.82, cy: 0.88, r: 0.12, dir: 'up' },
         ],
       },
       {
@@ -1128,7 +1128,7 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
     chapterLabel: 'II · Apertures',
     title: 'The Midnight Cat',
     artMovement: 'Nocturne Silhouette · 12',
-    curatorNote: 'Frame an obsidian cat inside an inverted cobalt arched window with glowing almond eyes.',
+    curatorNote: 'Frame a persimmon cat inside an inverted cobalt arched window with glowing moonlit almond eyes.',
     parMoves: 8,
     allowFlip: true,
     allowInvert: true,
@@ -1739,8 +1739,8 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         rotation: 0,
         prims: [
           { t: 'circle', cx: 0.34, cy: 0.3, r: 0.14 },
-          { t: 'semi', cx: 0.36, cy: 0.88, r: 0.34, dir: 'up' },
-          { t: 'semi', cx: 0.72, cy: 0.88, r: 0.26, dir: 'up' },
+          { t: 'semi', cx: 0.38, cy: 0.88, r: 0.31, dir: 'up' },
+          { t: 'semi', cx: 0.69, cy: 0.88, r: 0.24, dir: 'up' },
         ],
       },
       {

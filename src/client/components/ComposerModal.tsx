@@ -119,46 +119,53 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
 
   const handleSurprise = () => {
     playDepthReorder();
-    const pool = [...ALL_SHAPES].sort(() => Math.random() - 0.5);
-    const next: PaperSheet[] = [
-      {
-        id: 'draft-1',
-        shape: pool[0]!,
-        pigment: 1,
-        material: 'vellum',
-        rotation: Math.floor(Math.random() * 4) as RotationSteps,
-        flipped: false,
-        inverted: false,
-      },
-      {
-        id: 'draft-2',
-        shape: pool[1]!,
-        pigment: 2,
-        material: 'vellum',
-        rotation: Math.floor(Math.random() * 4) as RotationSteps,
-        flipped: Math.random() < 0.4,
-        inverted: Math.random() < 0.45,
-      },
-      {
-        id: 'draft-3',
-        shape: pool[2]!,
-        pigment: 4,
-        material: 'vellum',
-        rotation: Math.floor(Math.random() * 4) as RotationSteps,
-        flipped: false,
-        inverted: false,
-      },
-      {
-        id: 'draft-4',
-        shape: pool[3]!,
-        pigment: 0,
-        material: 'cutout',
-        rotation: Math.floor(Math.random() * 4) as RotationSteps,
-        flipped: false,
-        inverted: false,
-      },
-    ];
-    setSheets(next);
+    let validDraft: PaperSheet[] | null = null;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const pool = [...ALL_SHAPES].sort(() => Math.random() - 0.5);
+      const candidate: PaperSheet[] = [
+        {
+          id: 'draft-1',
+          shape: pool[0]!,
+          pigment: 1,
+          material: 'vellum',
+          rotation: Math.floor(Math.random() * 4) as RotationSteps,
+          flipped: false,
+          inverted: false,
+        },
+        {
+          id: 'draft-2',
+          shape: pool[1]!,
+          pigment: 2,
+          material: 'vellum',
+          rotation: Math.floor(Math.random() * 4) as RotationSteps,
+          flipped: Math.random() < 0.4,
+          inverted: Math.random() < 0.45,
+        },
+        {
+          id: 'draft-3',
+          shape: pool[2]!,
+          pigment: 4,
+          material: 'vellum',
+          rotation: Math.floor(Math.random() * 4) as RotationSteps,
+          flipped: false,
+          inverted: false,
+        },
+        {
+          id: 'draft-4',
+          shape: pool[3]!,
+          pigment: 0,
+          material: 'cutout',
+          rotation: Math.floor(Math.random() * 4) as RotationSteps,
+          flipped: false,
+          inverted: false,
+        },
+      ];
+      if (validateCustomShadowbox(candidate).valid) {
+        validDraft = candidate;
+        break;
+      }
+    }
+    setSheets(validDraft ?? INITIAL_DRAFT.map((s) => ({ ...s })));
     setSelectedIdx(0);
     setTitle(SAMPLE_TITLES[Math.floor(Math.random() * SAMPLE_TITLES.length)]!);
   };
@@ -196,22 +203,24 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
           <X size={15} weight="bold" />
         </button>
 
-        <div className="flex items-center gap-1.5 text-[10.5px] font-bold tracking-[0.14em] text-[#6e665b] uppercase">
-          <Sparkle size={13} weight="fill" className="text-[#c9952a]" />
-          <span>Reddit Atelier Creator · Publish Playable Challenge</span>
+        <div className="flex items-center gap-1.5 pr-10 text-[10.5px] font-bold tracking-[0.14em] text-[#6e665b] uppercase">
+          <Sparkle size={13} weight="fill" className="shrink-0 text-[#c9952a]" />
+          <span className="truncate">Reddit Atelier Creator · Publish Playable Challenge</span>
         </div>
-        <h2 className="font-editorial mt-0.5 text-2xl font-semibold text-[#1e1b18]">
+        <h2 className="font-editorial mt-0.5 pr-10 text-2xl font-semibold text-[#1e1b18]">
           Compose a Shadowbox
         </h2>
 
         <div className="mt-3 grid gap-4 sm:grid-cols-[240px_1fr]">
           {/* Left: Live Shadowbox Preview + Title Input */}
           <div className="flex flex-col gap-2.5">
-            <ShadowboxCanvas
-              sheets={sheets}
-              hoveredSheetId={activeSheet.id}
-              ariaLabel="Custom shadowbox live preview"
-            />
+            <div className="mx-auto w-full max-w-[196px] sm:max-w-none">
+              <ShadowboxCanvas
+                sheets={sheets}
+                hoveredSheetId={activeSheet.id}
+                ariaLabel="Custom shadowbox live preview"
+              />
+            </div>
 
             <div>
               <label className="text-[10px] font-bold tracking-wider text-[#6e665b] uppercase">

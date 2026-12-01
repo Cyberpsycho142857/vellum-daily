@@ -611,7 +611,7 @@ export function scrambleCustomShadowbox(
     cloned.forEach((p, idx) => {
       const delta = idx === 0 && attempt < 6 ? 0 : 1 + Math.floor(rng() * 3);
       p.rotation = ((p.rotation + delta) % 4) as RotationSteps;
-      if (allowFlip && rng() < 0.55) p.flipped = !p.flipped;
+      if (allowFlip && isSheetStrictlyChiral(p) && rng() < 0.55) p.flipped = !p.flipped;
       if (p.inverted) p.inverted = false;
     });
 
@@ -792,10 +792,11 @@ export function computeSingleHint(
         }
       }
       if (canJustRotate !== null) {
+        const cwSteps = ((canJustRotate - cur.rotation + 4) % 4) as 1 | 2 | 3;
         return {
           sheetId: cur.id,
           action: 'rotate',
-          message: `Rotate ${getSheetDisplayName(cur)} to ${canJustRotate * 90}°`,
+          message: `Rotate ${getSheetDisplayName(cur)} ${cwSteps}× clockwise`,
           targetRotation: canJustRotate,
           targetFlipped: cur.flipped,
           targetInverted: t.inverted,
@@ -818,10 +819,11 @@ export function computeSingleHint(
     }
 
     if (cur.rotation !== t.rotation) {
+      const cwSteps = ((t.rotation - cur.rotation + 4) % 4) as 1 | 2 | 3;
       return {
         sheetId: cur.id,
         action: 'rotate',
-        message: `Rotate ${getSheetDisplayName(cur)} to ${t.rotation * 90}°`,
+        message: `Rotate ${getSheetDisplayName(cur)} ${cwSteps}× clockwise`,
         targetRotation: t.rotation,
         targetFlipped: t.flipped,
         targetInverted: t.inverted,

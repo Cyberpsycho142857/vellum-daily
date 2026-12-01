@@ -52,6 +52,16 @@ export type CommunityPlayerProgress = {
   upvotedIds: string[];
 };
 
+export type SplashSummaryResponse = {
+  dayKey: string;
+  dayNumber: number;
+  postId: string;
+  subredditName: string;
+  craftersToday: number;
+  streak: number;
+  authenticated: boolean;
+};
+
 export type GameStateResponse = {
   dayKey: string;
   dayNumber: number;
@@ -62,6 +72,7 @@ export type GameStateResponse = {
   communityPuzzles: CommunityPuzzleItem[];
   leaderboard: LeaderboardRow[];
   totalCraftersToday: number;
+  authenticated?: boolean | undefined;
 };
 
 export type SaveStageRequest = {
@@ -74,6 +85,7 @@ export type SaveStageRequest = {
 
 export type SaveStageResponse = {
   ok: boolean;
+  error?: string | undefined;
 };
 
 export type CompleteDailyRequest = {
@@ -88,20 +100,27 @@ export type CompleteDailyResponse = {
   player: PlayerStats;
   leaderboard: LeaderboardRow[];
   totalCraftersToday: number;
+  error?: string | undefined;
 };
 
 export type PublishCommunityPuzzleRequest = {
   title: string;
   targetSheets: PaperSheet[];
-  postComment?: boolean;
+  postComment?: boolean | undefined;
 };
 
-export type PublishCommunityPuzzleResponse = {
-  ok: boolean;
-  puzzle: CommunityPuzzleItem;
-  postedToReddit: boolean;
-  message: string;
-};
+export type PublishCommunityPuzzleResponse =
+  | {
+      ok: true;
+      puzzle: CommunityPuzzleItem;
+      postedToReddit: boolean;
+      message: string;
+    }
+  | {
+      ok: false;
+      error: string;
+      message: string;
+    };
 
 export type RecordCommunitySolveRequest = {
   puzzleId: string;
@@ -110,6 +129,12 @@ export type RecordCommunitySolveRequest = {
 
 export type UpvoteCommunityPuzzleRequest = {
   puzzleId: string;
+};
+
+export type CommunityActionResponse = {
+  ok: boolean;
+  alreadyRecorded?: boolean | undefined;
+  error?: string | undefined;
 };
 
 export type ShareBoxRequest = {
@@ -125,4 +150,5 @@ export type ShareBoxResponse = {
   postedToReddit: boolean;
   commentText: string;
   message: string;
+  error?: string | undefined;
 };

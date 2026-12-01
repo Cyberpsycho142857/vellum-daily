@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  compilePrimToSvg,
+  polygonSignedArea,
+  samplePrimsUnit,
+  samplePrimUnit,
+} from './artGeometry.ts';
+import { DAILY_EXTRA_ARTWORKS, STUDIO_ARTWORKS } from './artworks.ts';
+import {
   buildCuratedCommunityPuzzles,
   getDailyShadowboxes,
   getDayNumber,
@@ -17,6 +24,7 @@ import {
   encodeShadowboxCode,
   isShapeStrictlyChiral,
   isSheetStrictlyChiral,
+  scrambleCustomShadowbox,
   validateCustomShadowbox,
 } from './vellumEngine.ts';
 import { DAILY_STAGE_COUNT, STUDIO_SERIES_COUNT, type ShadowboxLevel } from './types.ts';
@@ -156,6 +164,151 @@ void describe('VELLUM 24-shape chirality, 18 Studio Paintings & 25-day Daily Exh
       const tGrid = compositeShadowboxGrid(item.targetSheets);
       const iGrid = compositeShadowboxGrid(item.initialSheets);
       assert.equal(compareShadowboxGrids(tGrid, iGrid).exactMatch, false);
+    }
+  });
+
+  await it('enforces uniform CW winding on all 30 bespoke artworks, dynamic crescent arcs, and clean mount/invert bounds', () => {
+    const allArtworks = [...STUDIO_ARTWORKS, ...Object.values(DAILY_EXTRA_ARTWORKS)];
+    assert.equal(allArtworks.length, 30);
+
+    for (const art of allArtworks) {
+      for (const sheet of art.sheets) {
+        // 1. Verify every primitive compiles to uniform CW (+1) SVG winding
+        for (const prim of sheet.prims) {
+          const svg = compilePrimToSvg(prim);
+          if (prim.t === 'poly') {
+            const matches = [...svg.matchAll(/[ML]\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/g)];
+            const pts: [number, number][] = matches.map((m) => [Number(m[1]), Number(m[2])]);
+            assert.ok(pts.length >= 3, `${art.id}/${sheet.layerId} poly must have >=3 points`);
+            assert.ok(
+              polygonSignedArea(pts) > 0,
+              `${art.id}/${sheet.layerId} compiled poly must be strictly CW (>0)`
+            );
+          } else if (prim.t === 'ellipse' || prim.t === 'capsule' || prim.t === 'semi' || prim.t === 'circle') {
+            const arcs = [...svg.matchAll(/A\s+[\d.]+\s+[\d.]+\s+0\s+([01])\s+([01])\s+/g)];
+            assert.ok(arcs.length >= 1, `${art.id}/${sheet.layerId} ${prim.t} missing SVG arc`);
+            for (const arc of arcs) {
+              assert.equal(
+                arc[2],
+                '1',
+                `${art.id}/${sheet.layerId} ${prim.t} arc sweep must be CW (1), got ${arc[2]}`
+              );
+            }
+          } else if (prim.t === 'ring') {
+            const arcs = [...svg.matchAll(/A\s+[\d.]+\s+[\d.]+\s+0\s+([01])\s+([01])\s+/g)];
+            assert.equal(arcs.length, 4, `${art.id}/${sheet.layerId} ring must have 4 arcs`);
+            assert.equal(arcs[0]![2], '1');
+            assert.equal(arcs[1]![2], '1');
+            assert.equal(arcs[2]![2], '0');
+            assert.equal(arcs[3]![2], '0');
+          } else if (prim.t === 'crescent') {
+            const arcs = [...svg.matchAll(/A\s+[\d.]+\s+[\d.]+\s+0\s+([01])\s+([01])\s+/g)];
+            assert.equal(arcs.length, 2, `${art.id}/${sheet.layerId} crescent must emit 2 arcs`);
+            assert.equal(arcs[0]![2], '1', `${art.id}/${sheet.layerId} crescent outer arc must be CW (1)`);
+            assert.equal(arcs[1]![2], '0', `${art.id}/${sheet.layerId} crescent inner arc must be CCW (0)`);
+            const d = Math.hypot(prim.cx2 - prim.cx1, prim.cy2 - prim.cy1);
+            const a = (prim.r1 * prim.r1 - prim.r2 * prim.r2 + d * d) / (2 * d);
+            const b = d - a;
+            assert.equal(arcs[0]![1], a >= 0 ? '1' : '0', `${art.id}/${sheet.layerId} crescent large1 mismatch`);
+            assert.equal(arcs[1]![1], b < 0 ? '1' : '0', `${art.id}/${sheet.layerId} crescent large2 mismatch`);
+          }
+        }
+
+        // 2. Verify all 30 artworks stay strictly inside inner mount [0.06, 0.94]
+        let outOfMount = 0;
+        for (let r = 0; r < 60; r++) {
+          const v = (r + 0.5) / 60;
+          for (let c = 0; c < 60; c++) {
+            const u = (c + 0.5) / 60;
+            if ((u < 0.06 || u > 0.94 || v < 0.06 || v > 0.94) && samplePrimsUnit(sheet.prims, u, v)) {
+              outOfMount++;
+            }
+          }
+        }
+        assert.equal(outOfMount, 0, `${art.id}/${sheet.layerId} protrudes outside [0.06, 0.94] mount`);
+
+        // 3. Verify inverted target layers have non-overlapping primitives
+        if (sheet.inverted && sheet.prims.length > 1) {
+          let overlapCells = 0;
+          for (let r = 0; r < 60; r++) {
+            const v = (r + 0.5) / 60;
+            for (let c = 0; c < 60; c++) {
+              const u = (c + 0.5) / 60;
+              let hits = 0;
+              for (const prim of sheet.prims) {
+                if (samplePrimUnit(prim, u, v)) hits++;
+              }
+              if (hits > 1) overlapCells++;
+            }
+          }
+          assert.equal(overlapCells, 0, `${art.id}/${sheet.layerId} inverted target layer has overlapping primitives`);
+        }
+      }
+    }
+  });
+
+  await it('delivers 15 distinct Daily 6-stage suites across Dec 1–15, 2026 with zero consecutive tier repeats', () => {
+    const suites = new Set<string>();
+    const seenTitles = new Set<string>();
+    let prevTitles: string[] | null = null;
+
+    for (let day = 1; day <= 15; day++) {
+      const dayKey = `2026-12-${String(day).padStart(2, '0')}`;
+      const stages = getDailyShadowboxes(dayKey);
+      assert.equal(stages.length, DAILY_STAGE_COUNT);
+      const titles = stages.map((s) => s.stageName);
+      suites.add(titles.join('|'));
+      for (const title of titles) seenTitles.add(title);
+
+      if (prevTitles) {
+        for (let tier = 0; tier < DAILY_STAGE_COUNT; tier++) {
+          assert.notEqual(
+            titles[tier],
+            prevTitles[tier],
+            `${dayKey} tier ${tier + 1} repeated "${titles[tier]}" from previous day`
+          );
+        }
+      }
+      prevTitles = titles;
+    }
+
+    assert.equal(suites.size, 15, 'Expected 15 distinct Daily lineups across Dec 1–15, 2026');
+
+    // Verify all 6 previously unused flagship Studio artworks now appear in the Daily schedule
+    for (const flagship of [
+      'Desert Saguaro',
+      'Botanical Monstera',
+      'Coastal Lighthouse',
+      'Morning Espresso',
+      'Toucan in the Canopy',
+      'The Great Horned Owl',
+    ]) {
+      assert.ok(seenTitles.has(flagship), `Expected flagship "${flagship}" in Dec 1–15 Daily schedule`);
+    }
+  });
+
+  await it('generates clockwise step rotate hints and only flips strictly chiral shapes in custom scrambles', () => {
+    const level = getDailyShadowboxes('2026-12-01')[0]!;
+    const rotated = level.targetSheets.map((s, idx) =>
+      idx === 0 ? { ...s, rotation: ((s.rotation + 2) % 4) as 0 | 1 | 2 | 3 } : { ...s }
+    );
+    const hint = computeSingleHint(level.targetSheets, rotated);
+    assert.ok(hint);
+    assert.equal(hint.action, 'rotate');
+    assert.match(hint.message, /2× clockwise$/);
+
+    // Custom scramble must not flip symmetric (non-chiral) shapes even when allowFlip is true
+    const customTarget = [
+      { id: 'sheet-1', shape: 'offset-orb' as const, pigment: 1 as const, material: 'vellum' as const, rotation: 0 as const, flipped: false, inverted: false },
+      { id: 'sheet-2', shape: 'pillar-bar' as const, pigment: 2 as const, material: 'vellum' as const, rotation: 0 as const, flipped: false, inverted: false },
+      { id: 'sheet-3', shape: 'l-hook' as const, pigment: 4 as const, material: 'card' as const, rotation: 0 as const, flipped: true, inverted: false },
+    ];
+    for (let trial = 0; trial < 20; trial++) {
+      const scrambled = scrambleCustomShadowbox(customTarget, `CHIRAL-CHECK-${trial}`);
+      const orb = scrambled.find((s) => s.id === 'sheet-1')!;
+      const bar = scrambled.find((s) => s.id === 'sheet-2')!;
+      assert.equal(orb.flipped, false, 'Symmetric offset-orb should never be flipped');
+      assert.equal(bar.flipped, false, 'Symmetric pillar-bar should never be flipped');
     }
   });
 });

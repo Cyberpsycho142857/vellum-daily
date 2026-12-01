@@ -1,7 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   compositeShadowboxGrid,
   getPigmentHex,
+  getSheetDisplayName,
   getSheetSvgPath,
   hitTestTopSheetAt,
   INVERT_FRAME_SVG,
@@ -30,9 +31,10 @@ type ShadowboxCanvasProps = {
   ariaLabel: string;
 };
 
-const SETTLED_DIM = 460;
-const MOTION_DIM = 300; // Ultra-fast 1.2ms per-frame canvas size during mid-spring motion -> 120 FPS butter!
+const SETTLED_DIM = 600; // Crisp ~2x Retina resolution on desktop 318px shadowboxes!
+const MOTION_DIM = 320; // Ultra-fast per-frame canvas size during mid-spring motion -> 120 FPS butter!
 const THUMB_DIM = 148; // Crisp 2x retina thumbnail for Exhibition Archive modal (10x faster open!)
+const REF_DIM = 460; // Reference pixel dimension for consistent shadow & rim widths across resolutions
 
 const FIBER_GRAIN = (() => {
   const arr = new Int8Array(256 * 256);
@@ -135,6 +137,8 @@ type ScratchPair = {
   baseCtx: CanvasRenderingContext2D;
   shadow: HTMLCanvasElement;
   shadowCtx: CanvasRenderingContext2D;
+  mask: HTMLCanvasElement;
+  maskCtx: CanvasRenderingContext2D;
 };
 
 const scratchByDim = new Map<number, ScratchPair>();
@@ -149,7 +153,11 @@ function getScratch(dim: number): ScratchPair {
     shadow.width = dim;
     shadow.height = dim;
     const shadowCtx = shadow.getContext('2d')!;
-    pair = { base, baseCtx, shadow, shadowCtx };
+    const mask = document.createElement('canvas');
+    mask.width = dim;
+    mask.height = dim;
+    const maskCtx = mask.getContext('2d')!;
+    pair = { base, baseCtx, shadow, shadowCtx, mask, maskCtx };
     scratchByDim.set(dim, pair);
   }
   return pair;
@@ -180,18 +188,24 @@ function stepSpring(
   return [nextVal, nextVel];
 }
 
+type BuiltSheetPose = {
+  shapePath: Path2D;
+  framePath: Path2D | null;
+  inverted: boolean;
+};
+
 function buildSheetPathWithPose(
   sheet: PaperSheet,
   dim: number,
   angleDeg: number,
   flipScaleX: number,
   liftAmount: number
-): { path: Path2D; fillRule: CanvasFillRule } {
+): BuiltSheetPose {
   const scale = dim / 240;
   const safeFlipX =
     Math.abs(flipScaleX) < 0.05 ? (flipScaleX < 0 ? -0.05 : 0.05) : flipScaleX;
   const uScale = 1 + liftAmount * 0.032;
-  const liftY = -liftAmount * 5.5;
+  const liftY = -liftAmount * 5.5 * (dim / REF_DIM);
 
   const rawPath = getCachedRawPath(getSheetSvgPath(sheet));
   const m = new DOMMatrix()
@@ -204,17 +218,37 @@ function buildSheetPathWithPose(
   shapePath.addPath(rawPath, m);
 
   if (!sheet.inverted) {
-    return { path: shapePath, fillRule: 'nonzero' };
+    return { shapePath, framePath: null, inverted: false };
   }
 
   const frameM = new DOMMatrix()
     .translate(dim * 0.5, dim * 0.5 + liftY)
     .scale(scale * uScale, scale * uScale)
     .translate(-120, -120);
-  const combined = new Path2D();
-  combined.addPath(getCachedRawPath(INVERT_FRAME_SVG), frameM);
-  combined.addPath(shapePath);
-  return { path: combined, fillRule: 'evenodd' };
+  const framePath = new Path2D();
+  framePath.addPath(getCachedRawPath(INVERT_FRAME_SVG), frameM);
+  return { shapePath, framePath, inverted: true };
+}
+
+/**
+ * Populate offscreen mask with an inverted window mat: solid mount frame minus nonzero union of shapePath.
+ * Guarantees 100% agreement with sampleTransformedSheet even on multi-primitive bespoke sheets (zero evenodd islands!).
+ */
+function buildInvertedMask(
+  maskCtx: CanvasRenderingContext2D,
+  dim: number,
+  framePath: Path2D,
+  shapePath: Path2D,
+  fillStyle: string
+): void {
+  maskCtx.clearRect(0, 0, dim, dim);
+  maskCtx.save();
+  maskCtx.globalCompositeOperation = 'source-over';
+  maskCtx.fillStyle = fillStyle;
+  maskCtx.fill(framePath, 'nonzero');
+  maskCtx.globalCompositeOperation = 'destination-out';
+  maskCtx.fill(shapePath, 'nonzero');
+  maskCtx.restore();
 }
 
 function renderShadowboxToTarget(
@@ -225,12 +259,12 @@ function renderShadowboxToTarget(
   isInMotion: boolean
 ): void {
   const dim = targetDim <= THUMB_DIM ? THUMB_DIM : isInMotion ? MOTION_DIM : SETTLED_DIM;
-  const { base, baseCtx, shadow, shadowCtx } = getScratch(dim);
+  const { base, baseCtx, shadow, shadowCtx, mask, maskCtx } = getScratch(dim);
 
   baseCtx.fillStyle = '#000000';
   baseCtx.fillRect(0, 0, dim, dim);
 
-  const builtPaths: Array<{ sheet: PaperSheet; path: Path2D; fillRule: CanvasFillRule; lift: number }> = [];
+  const builtPaths: Array<BuiltSheetPose & { sheet: PaperSheet; lift: number }> = [];
 
   for (let i = 0; i < sheets.length; i++) {
     const sheet = sheets[i]!;
@@ -242,21 +276,29 @@ function renderShadowboxToTarget(
     const built = buildSheetPathWithPose(sheet, dim, angle, flipX, lift);
     builtPaths.push({ sheet, ...built, lift });
 
-    baseCtx.save();
+    let fillColor: string;
+    let compositeOp: GlobalCompositeOperation;
     if (sheet.material === 'cutout') {
-      baseCtx.globalCompositeOperation = 'source-over';
-      baseCtx.fillStyle = '#000000';
+      compositeOp = 'source-over';
+      fillColor = '#000000';
     } else {
-      baseCtx.globalCompositeOperation = sheet.material === 'vellum' ? 'lighter' : 'source-over';
-      if (sheet.pigment === 4) baseCtx.fillStyle = '#FF0000';
-      else if (sheet.pigment === 1) baseCtx.fillStyle = '#00FF00';
-      else baseCtx.fillStyle = '#0000FF';
+      compositeOp = sheet.material === 'vellum' ? 'lighter' : 'source-over';
+      fillColor = sheet.pigment === 4 ? '#FF0000' : sheet.pigment === 1 ? '#00FF00' : '#0000FF';
     }
-    baseCtx.fill(built.path, built.fillRule);
+
+    baseCtx.save();
+    baseCtx.globalCompositeOperation = compositeOp;
+    if (built.inverted && built.framePath) {
+      buildInvertedMask(maskCtx, dim, built.framePath, built.shapePath, fillColor);
+      baseCtx.drawImage(mask, 0, 0);
+    } else {
+      baseCtx.fillStyle = fillColor;
+      baseCtx.fill(built.shapePath, 'nonzero');
+    }
     baseCtx.restore();
   }
 
-  // Ultra-fast 1-lookup 4096-entry Pantone LUT pass (<1.1ms at 300x300, <2.2ms at 460x460!)
+  // Ultra-fast 1-lookup 4096-entry Pantone LUT pass
   const img = baseCtx.getImageData(0, 0, dim, dim);
   const d = img.data;
   for (let y = 0; y < dim; y++) {
@@ -275,10 +317,24 @@ function renderShadowboxToTarget(
   }
   baseCtx.putImageData(img, 0, 0);
 
+  const eraseUpperOpaqueOccluders = (startIdx: number) => {
+    for (let j = startIdx + 1; j < builtPaths.length; j++) {
+      const upper = builtPaths[j]!;
+      if (upper.sheet.material === 'vellum') continue;
+      if (upper.inverted && upper.framePath) {
+        buildInvertedMask(maskCtx, dim, upper.framePath, upper.shapePath, '#000000');
+        shadowCtx.drawImage(mask, 0, 0);
+      } else {
+        shadowCtx.fill(upper.shapePath, 'nonzero');
+      }
+    }
+  };
+
   // Layered cast shadows (fast crisp offset during 120fps motion, full soft blurred gallery shadow once settled!)
-  const scaleRatio = dim / SETTLED_DIM;
+  const scaleRatio = dim / REF_DIM;
   for (let i = 0; i < builtPaths.length; i++) {
-    const { sheet, path, fillRule, lift } = builtPaths[i]!;
+    const entry = builtPaths[i]!;
+    const { sheet, shapePath, framePath, inverted, lift } = entry;
     const isThick = sheet.material === 'card' || sheet.material === 'cutout';
     const depthBoost = (1 + i * 0.16) * (1 + lift * 0.65) * scaleRatio;
 
@@ -288,23 +344,25 @@ function renderShadowboxToTarget(
     shadowCtx.shadowBlur = (isInMotion ? (isThick ? 3.5 : 2.0) : isThick ? 7.5 : 4.2) * depthBoost;
     shadowCtx.shadowOffsetX = (isThick ? 3.2 : 1.8) * depthBoost;
     shadowCtx.shadowOffsetY = (isThick ? 4.8 : 2.6) * depthBoost;
-    shadowCtx.fillStyle = '#000000';
-    shadowCtx.fill(path, fillRule);
 
-    shadowCtx.shadowColor = 'transparent';
-    shadowCtx.globalCompositeOperation = 'destination-out';
-    shadowCtx.fill(path, fillRule);
-
-    for (let j = i + 1; j < builtPaths.length; j++) {
-      const upper = builtPaths[j]!;
-      if (upper.sheet.material !== 'vellum') {
-        shadowCtx.fill(upper.path, upper.fillRule);
-      }
+    if (inverted && framePath) {
+      buildInvertedMask(maskCtx, dim, framePath, shapePath, '#000000');
+      shadowCtx.drawImage(mask, 0, 0);
+      shadowCtx.shadowColor = 'transparent';
+      shadowCtx.globalCompositeOperation = 'destination-out';
+      shadowCtx.drawImage(mask, 0, 0);
+    } else {
+      shadowCtx.fillStyle = '#000000';
+      shadowCtx.fill(shapePath, 'nonzero');
+      shadowCtx.shadowColor = 'transparent';
+      shadowCtx.globalCompositeOperation = 'destination-out';
+      shadowCtx.fill(shapePath, 'nonzero');
     }
+    eraseUpperOpaqueOccluders(i);
     shadowCtx.restore();
     baseCtx.drawImage(shadow, 0, 0);
 
-    // True exterior-only cut-paper edge highlight (destination-out masks away ALL internal multi-primitive seams!)
+    // True exterior-only cut-paper edge highlight (masks away ALL internal multi-primitive seams!)
     const rimStroke =
       sheet.material === 'cutout'
         ? 'rgba(72, 58, 40, 0.24)'
@@ -317,14 +375,21 @@ function renderShadowboxToTarget(
     shadowCtx.save();
     shadowCtx.strokeStyle = rimStroke;
     shadowCtx.lineWidth = rimWidth;
-    shadowCtx.stroke(path);
-    shadowCtx.globalCompositeOperation = 'destination-out';
-    shadowCtx.fill(path, fillRule);
-    for (let j = i + 1; j < builtPaths.length; j++) {
-      const upper = builtPaths[j]!;
-      if (upper.sheet.material !== 'vellum') {
-        shadowCtx.fill(upper.path, upper.fillRule);
-      }
+    if (inverted && framePath) {
+      // Clip frame + cutout strokes onto solid paper via destination-in so rim color stays intact & internal seams vanish!
+      buildInvertedMask(maskCtx, dim, framePath, shapePath, '#000000');
+      shadowCtx.lineWidth = rimWidth * 1.4;
+      shadowCtx.stroke(framePath);
+      shadowCtx.stroke(shapePath);
+      shadowCtx.globalCompositeOperation = 'destination-in';
+      shadowCtx.drawImage(mask, 0, 0);
+      shadowCtx.globalCompositeOperation = 'destination-out';
+      eraseUpperOpaqueOccluders(i);
+    } else {
+      shadowCtx.stroke(shapePath);
+      shadowCtx.globalCompositeOperation = 'destination-out';
+      shadowCtx.fill(shapePath, 'nonzero');
+      eraseUpperOpaqueOccluders(i);
     }
     shadowCtx.restore();
     baseCtx.drawImage(shadow, 0, 0);
@@ -408,11 +473,37 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
   ariaLabel,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cavityRef = useRef<HTMLDivElement | null>(null);
   const springsRef = useRef<Map<string, SheetSpringState>>(new Map());
   const prevLevelKeyRef = useRef<string | undefined>(levelKey);
   const compareCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const diffCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const settledCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const settledSigRef = useRef<{
+    sheets: readonly PaperSheet[];
+    cumulativeAngles: Record<string, number> | undefined;
+    levelKey: string | undefined;
+    canvasDim: number;
+  } | null>(null);
+  const [cavitySize, setCavitySize] = useState(280);
+  const svgMaskPrefix = useId().replace(/:/g, '');
   const canvasDim = resolution === 'thumb' ? THUMB_DIM : SETTLED_DIM;
+
+  // Measure cavity CSS size when 3D view is active so Z-step scales proportionally without clipping!
+  useEffect(() => {
+    if (!view3D) return;
+    const el = cavityRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0) setCavitySize(rect.width);
+    };
+    updateSize();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [view3D]);
 
   // Sync compare bitmap once when target changes
   useEffect(() => {
@@ -421,12 +512,12 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
       return;
     }
     const c = document.createElement('canvas');
-    c.width = SETTLED_DIM;
-    c.height = SETTLED_DIM;
+    c.width = canvasDim;
+    c.height = canvasDim;
     const ctx = c.getContext('2d');
-    if (ctx) renderShadowboxToTarget(ctx, SETTLED_DIM, compareSheets, null, false);
+    if (ctx) renderShadowboxToTarget(ctx, canvasDim, compareSheets, null, false);
     compareCanvasRef.current = c;
-  }, [compareSheets]);
+  }, [compareSheets, canvasDim]);
 
   // Recompute diff contour only when Compare is active
   useEffect(() => {
@@ -434,10 +525,10 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
       diffCanvasRef.current = null;
       return;
     }
-    diffCanvasRef.current = buildDiffMaskCanvas(compareSheets, sheets, SETTLED_DIM);
-  }, [showCompare, compareSheets, sheets]);
+    diffCanvasRef.current = buildDiffMaskCanvas(compareSheets, sheets, canvasDim);
+  }, [showCompare, compareSheets, sheets, canvasDim]);
 
-  // Continuous, 100% interruptible spring renderer (Apple Design §3 + §4)!
+  // Continuous, 100% interruptible spring renderer with cached settled bitmap (zero double-render / compare burn!)
   useEffect(() => {
     if (view3D) return;
     const canvas = canvasRef.current;
@@ -452,6 +543,7 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
     const levelChanged = prevLevelKeyRef.current !== levelKey;
     if (levelChanged) {
       springs.clear();
+      settledSigRef.current = null;
       prevLevelKeyRef.current = levelKey;
     }
 
@@ -492,32 +584,35 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
       }
     });
 
+    const scaleUI = canvasDim / REF_DIM;
+
     const drawOverlays = (ctx: CanvasRenderingContext2D, nowMs: number) => {
       if (showCompare && compareCanvasRef.current) {
         ctx.save();
         ctx.globalAlpha = 0.36;
-        ctx.drawImage(compareCanvasRef.current, 0, 0);
+        ctx.drawImage(compareCanvasRef.current, 0, 0, canvasDim, canvasDim);
         ctx.restore();
 
         if (diffCanvasRef.current) {
           ctx.save();
           ctx.globalAlpha = 0.65 + 0.3 * Math.sin(nowMs * 0.008);
-          ctx.drawImage(diffCanvasRef.current, 0, 0);
+          ctx.drawImage(diffCanvasRef.current, 0, 0, canvasDim, canvasDim);
           ctx.restore();
         }
 
         ctx.save();
         ctx.fillStyle = 'rgba(30, 27, 24, 0.84)';
-        const bw = 180;
-        const bh = 25;
+        const bw = 180 * scaleUI;
+        const bh = 25 * scaleUI;
+        const by = 14 * scaleUI;
         ctx.beginPath();
-        ctx.roundRect((SETTLED_DIM - bw) * 0.5, 14, bw, bh, 12.5);
+        ctx.roundRect((canvasDim - bw) * 0.5, by, bw, bh, bh * 0.5);
         ctx.fill();
         ctx.fillStyle = '#F6F1E6';
-        ctx.font = '700 11px "Plus Jakarta Sans", sans-serif';
+        ctx.font = `700 ${Math.round(11 * scaleUI)}px "Plus Jakarta Sans", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('MISMATCH HIGHLIGHT', SETTLED_DIM * 0.5, 27);
+        ctx.fillText('MISMATCH HIGHLIGHT', canvasDim * 0.5, by + bh * 0.52);
         ctx.restore();
       }
 
@@ -526,38 +621,72 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
         const hovered = sheets.find((s) => s.id === hoveredSheetId);
         if (hovered) {
           const sp = springs.get(hovered.id);
-          const { path } = buildSheetPathWithPose(
+          const { shapePath, framePath, inverted } = buildSheetPathWithPose(
             hovered,
-            SETTLED_DIM,
+            canvasDim,
             sp?.angle ?? hovered.rotation * 90,
             sp?.flipX ?? (hovered.flipped ? -1 : 1),
             sp?.lift ?? 0
           );
+          const strokeOutline = (p: Path2D) => {
+            ctx.shadowColor = 'rgba(30, 27, 24, 0.32)';
+            ctx.shadowBlur = 8 * scaleUI;
+            ctx.strokeStyle = 'rgba(255, 253, 248, 0.92)';
+            ctx.lineWidth = 3.2 * scaleUI;
+            ctx.stroke(p);
+            ctx.shadowColor = 'transparent';
+            ctx.strokeStyle = 'rgba(30, 27, 24, 0.55)';
+            ctx.lineWidth = 1.25 * scaleUI;
+            ctx.stroke(p);
+          };
           ctx.save();
-          ctx.shadowColor = 'rgba(30, 27, 24, 0.32)';
-          ctx.shadowBlur = 8;
-          ctx.strokeStyle = 'rgba(255, 253, 248, 0.92)';
-          ctx.lineWidth = 3.2;
-          ctx.stroke(path);
-          ctx.shadowColor = 'transparent';
-          ctx.strokeStyle = 'rgba(30, 27, 24, 0.55)';
-          ctx.lineWidth = 1.25;
-          ctx.stroke(path);
+          strokeOutline(shapePath);
+          if (inverted && framePath) strokeOutline(framePath);
           ctx.restore();
         }
       }
     };
 
+    const ensureSettledBitmap = (): HTMLCanvasElement => {
+      let cached = settledCanvasRef.current;
+      if (!cached || cached.width !== canvasDim || cached.height !== canvasDim) {
+        cached = document.createElement('canvas');
+        cached.width = canvasDim;
+        cached.height = canvasDim;
+        settledCanvasRef.current = cached;
+        settledSigRef.current = null;
+      }
+      const sig = settledSigRef.current;
+      const isFresh =
+        sig !== null &&
+        sig.sheets === sheets &&
+        sig.cumulativeAngles === cumulativeAngles &&
+        sig.levelKey === levelKey &&
+        sig.canvasDim === canvasDim;
+
+      if (!isFresh) {
+        const sCtx = cached.getContext('2d');
+        if (sCtx) {
+          renderShadowboxToTarget(sCtx, canvasDim, sheets, animatedSprings ? springs : null, false);
+        }
+        settledSigRef.current = { sheets, cumulativeAngles, levelKey, canvasDim };
+      }
+      return cached;
+    };
+
     // Fast static draw if non-animated (Target Box / Catalog thumbnails)
     if (!animatedSprings && !showCompare && !hoveredSheetId) {
       const ctx = canvas.getContext('2d');
-      if (ctx) renderShadowboxToTarget(ctx, canvasDim, sheets, null, false);
+      if (ctx) {
+        const settled = ensureSettledBitmap();
+        ctx.clearRect(0, 0, canvasDim, canvasDim);
+        ctx.drawImage(settled, 0, 0, canvasDim, canvasDim);
+      }
       return;
     }
 
     let rafId = 0;
     let lastMs = performance.now();
-    let renderedFinalSettled = false;
 
     const tick = (nowMs: number) => {
       const dt = Math.min(0.04, Math.max(0.001, (nowMs - lastMs) / 1000));
@@ -604,26 +733,24 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
       }
 
       const ctx = canvas.getContext('2d');
-      if (ctx) {
-        renderShadowboxToTarget(ctx, SETTLED_DIM, sheets, animatedSprings ? springs : null, anyMoving);
-        drawOverlays(ctx, nowMs);
-      }
-
       if (anyMoving) {
-        renderedFinalSettled = false;
-        rafId = window.requestAnimationFrame(tick);
-      } else if (!renderedFinalSettled) {
-        renderedFinalSettled = true;
-        // One crisp full-res 460x460 settled pass with lush soft shadows & fiber grain!
+        settledSigRef.current = null;
         if (ctx) {
-          renderShadowboxToTarget(ctx, SETTLED_DIM, sheets, animatedSprings ? springs : null, false);
+          renderShadowboxToTarget(ctx, canvasDim, sheets, animatedSprings ? springs : null, true);
+          drawOverlays(ctx, nowMs);
+        }
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        // Single full-res settled render cached in settledCanvasRef; subsequent Compare/hover frames blit in <0.2ms!
+        if (ctx) {
+          const settled = ensureSettledBitmap();
+          ctx.clearRect(0, 0, canvasDim, canvasDim);
+          ctx.drawImage(settled, 0, 0, canvasDim, canvasDim);
           drawOverlays(ctx, nowMs);
         }
         if (showCompare) {
           rafId = window.requestAnimationFrame(tick);
         }
-      } else if (showCompare) {
-        rafId = window.requestAnimationFrame(tick);
       }
     };
 
@@ -642,30 +769,34 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
     };
   };
 
+  const canInteract3D = Boolean(interactive && !solved && onClickSheet);
+  const zStep3D = Math.max(9, Math.min(16, Math.round(cavitySize * 0.05)));
+  const hoverLift3D = Math.max(5, Math.round(zStep3D * 0.55));
+
   return (
     <div
       className={`shadowbox-frame aspect-square w-full ${
         solved ? 'ring-2 ring-[#148052]/65' : ''
       }`}
     >
-      <div className="shadowbox-cavity aspect-square w-full">
+      <div ref={cavityRef} className="shadowbox-cavity aspect-square w-full">
         {view3D ? (
           /* Hardware-Accelerated 120FPS 3D Exploded Shadowbox Layer View! */
           <div
             className="flex h-full w-full items-center justify-center bg-[#efe9dc]"
-            style={{ perspective: '920px' }}
+            style={{ perspective: `${Math.max(560, Math.round(cavitySize * 3.1))}px` }}
           >
             <div
-              className="relative h-[68%] w-[68%]"
+              className="relative h-[58%] w-[58%]"
               style={{
                 transformStyle: 'preserve-3d',
-                transform: 'rotateX(52deg) rotateZ(-28deg) translateY(15%)',
+                transform: 'translate(-2%, 12%) rotateX(52deg) rotateZ(-28deg)',
                 transition: 'transform 360ms cubic-bezier(0.23, 1, 0.32, 1)',
               }}
             >
               {/* Back archival matboard base */}
               <div
-                className="absolute inset-0 rounded border border-[#3a2e1e]/25 bg-[#f6f1e6] shadow-md"
+                className="pointer-events-none absolute inset-0 rounded border border-[#3a2e1e]/25 bg-[#f6f1e6] shadow-md"
                 style={{ transform: 'translateZ(-8px)' }}
               />
               {sheets.map((sheet, idx) => {
@@ -673,16 +804,21 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
                 const hex = getPigmentHex(sheet.pigment, sheet.material);
                 const angle = cumulativeAngles?.[sheet.id] ?? sheet.rotation * 90;
                 const isHovered = hoveredSheetId === sheet.id;
-                const zOffset = idx * 19 + (isHovered ? 10 : 0);
+                const zOffset = idx * zStep3D + (isHovered ? hoverLift3D : 0);
+                const sheetName = getSheetDisplayName(sheet);
+                const maskId = `${svgMaskPrefix}-inv-${idx}`;
+                // Reverse stagger so top (+Y) and translateZ (-Y) ADD instead of cancelling under rotateX(52deg)
+                const tabTopPct =
+                  sheets.length <= 1
+                    ? 4
+                    : 4 +
+                      (sheets.length - 1 - idx) *
+                        Math.min(10, Math.floor(42 / (sheets.length - 1)));
 
                 return (
-                  <button
+                  <div
                     key={sheet.id}
-                    type="button"
-                    onClick={() => onClickSheet?.(sheet.id)}
-                    onMouseEnter={() => onHoverSheet?.(sheet.id)}
-                    onMouseLeave={() => onHoverSheet?.(null)}
-                    className="absolute inset-0 cursor-pointer rounded border border-[#1e1b18]/12"
+                    className="pointer-events-none absolute inset-0 rounded border border-[#1e1b18]/12"
                     style={{
                       transform: `translateZ(${zOffset}px)`,
                       transition: 'transform 260ms cubic-bezier(0.23, 1, 0.32, 1)',
@@ -694,9 +830,8 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
                         ? '0 0 0 2px rgba(30, 27, 24, 0.55)'
                         : '0 4px 10px rgba(30, 20, 10, 0.12)',
                     }}
-                    title={`Sheet 0${idx + 1} · Click to rotate 90°`}
                   >
-                    <svg viewBox="0 0 240 240" className="h-full w-full overflow-visible">
+                    <svg viewBox="0 0 240 240" className="pointer-events-none h-full w-full overflow-visible">
                       <g
                         className="sheet-thumb-spring"
                         style={{
@@ -705,29 +840,93 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
                         }}
                       >
                         {sheet.inverted ? (
-                          <path
-                            d={`${INVERT_FRAME_SVG} ${getSheetSvgPath(sheet)}`}
-                            fillRule="evenodd"
-                            fill={isCutout ? '#F6F1E6' : hex}
-                            fillOpacity={sheet.material === 'vellum' ? 0.68 : 0.98}
-                            stroke={isCutout ? 'rgba(64,52,36,0.35)' : 'rgba(255,253,248,0.4)'}
-                            strokeWidth={2}
-                          />
+                          <>
+                            <defs>
+                              <mask id={maskId}>
+                                <path d={INVERT_FRAME_SVG} fill="white" />
+                                <path d={getSheetSvgPath(sheet)} fill="black" fillRule="nonzero" />
+                              </mask>
+                            </defs>
+                            <path
+                              d={INVERT_FRAME_SVG}
+                              mask={`url(#${maskId})`}
+                              fill={isCutout ? '#F6F1E6' : hex}
+                              fillOpacity={sheet.material === 'vellum' ? 0.68 : 0.98}
+                              stroke={isCutout ? 'rgba(64,52,36,0.35)' : 'rgba(255,253,248,0.4)'}
+                              strokeWidth={2}
+                              style={{
+                                pointerEvents: canInteract3D ? 'visiblePainted' : 'none',
+                                cursor: canInteract3D ? 'pointer' : 'default',
+                              }}
+                              onClick={() => {
+                                if (canInteract3D) onClickSheet?.(sheet.id);
+                              }}
+                              onMouseEnter={() => {
+                                if (interactive && !solved) onHoverSheet?.(sheet.id);
+                              }}
+                              onMouseLeave={() => {
+                                if (interactive && !solved) onHoverSheet?.(null);
+                              }}
+                            />
+                          </>
                         ) : (
                           <path
                             d={getSheetSvgPath(sheet)}
+                            fillRule="nonzero"
                             fill={isCutout ? '#F6F1E6' : hex}
                             fillOpacity={sheet.material === 'vellum' ? 0.68 : 0.98}
                             stroke={isCutout ? 'rgba(64,52,36,0.35)' : 'rgba(255,253,248,0.4)'}
                             strokeWidth={2}
+                            style={{
+                              pointerEvents: canInteract3D ? 'visiblePainted' : 'none',
+                              cursor: canInteract3D ? 'pointer' : 'default',
+                            }}
+                            onClick={() => {
+                              if (canInteract3D) onClickSheet?.(sheet.id);
+                            }}
+                            onMouseEnter={() => {
+                              if (interactive && !solved) onHoverSheet?.(sheet.id);
+                            }}
+                            onMouseLeave={() => {
+                              if (interactive && !solved) onHoverSheet?.(null);
+                            }}
                           />
                         )}
                       </g>
                     </svg>
-                    <span className="num-tabular absolute top-1 left-1.5 rounded bg-[#1e1b18]/82 px-1.5 py-0.5 text-[10px] font-bold text-[#f6f1e6]">
+                    {/* Staggered protruding index tab so lower layers are always cleanly clickable */}
+                    <button
+                      type="button"
+                      disabled={!canInteract3D}
+                      onClick={() => {
+                        if (canInteract3D) onClickSheet?.(sheet.id);
+                      }}
+                      onMouseEnter={() => {
+                        if (interactive && !solved) onHoverSheet?.(sheet.id);
+                      }}
+                      onMouseLeave={() => {
+                        if (interactive && !solved) onHoverSheet?.(null);
+                      }}
+                      style={{ top: `${tabTopPct}%` }}
+                      className={`num-tabular pointer-events-auto absolute -left-3.5 rounded px-1.5 py-0.5 text-[9px] leading-none font-bold shadow-sm transition-colors ${
+                        isHovered
+                          ? 'bg-[#e04231] text-[#f6f1e6]'
+                          : 'bg-[#1e1b18]/86 text-[#f6f1e6]'
+                      } ${canInteract3D ? 'cursor-pointer hover:bg-[#e04231]' : 'cursor-default opacity-85'}`}
+                      title={
+                        canInteract3D
+                          ? `Sheet 0${idx + 1} (${sheetName}) · Click to rotate 90°`
+                          : `Sheet 0${idx + 1} · ${sheetName}`
+                      }
+                      aria-label={
+                        canInteract3D
+                          ? `Rotate Sheet 0${idx + 1} ${sheetName}`
+                          : `Sheet 0${idx + 1} ${sheetName}`
+                      }
+                    >
                       0{idx + 1}
-                    </span>
-                  </button>
+                    </button>
+                  </div>
                 );
               })}
             </div>

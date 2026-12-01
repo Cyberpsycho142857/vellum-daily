@@ -53,53 +53,78 @@ function createRng(seedStr: string): () => number {
 }
 
 /**
- * 24 Bespoke Hand-Illustrated Daily Exhibition Works across 6 Difficulty Tiers (4 distinct iconic scenes per tier).
- * Every painting preserves its authentic natural palette (red fox, green cactus, blue whale, crimson torii, etc.)!
+ * All 30 Bespoke Hand-Illustrated Exhibition Works across 6 Difficulty Tiers (coprime/phase-shifted pools: 5, 4, 7, 4, 5, 5).
+ * Every painting preserves its authentic natural palette (red fox, green cactus, blue whale, crimson torii, etc.)
+ * and guarantees zero consecutive-day tier repeats and 100% distinct 6-stage Daily lineups across Dec 1–15+!
  */
 const DAILY_TIER_ARTWORKS: readonly (readonly IllustratedArtwork[])[] = [
-  // Tier 1 (3 sheets — Vellum + Vellum + Card)
+  // Tier 1 (5 works — 3 sheets: Vellum + Vellum + Card)
   [
     DAILY_EXTRA_ARTWORKS['d-sailboat']!,
     DAILY_EXTRA_ARTWORKS['d-umbrella']!,
     DAILY_EXTRA_ARTWORKS['d-windmill']!,
     DAILY_EXTRA_ARTWORKS['d-cabin']!,
+    STUDIO_ARTWORKS[0]!, // Desert Saguaro
   ],
-  // Tier 2 (3 sheets — Vellum + Cream Cutout + Card)
+  // Tier 2 (4 works — 3 sheets: Vellum + Cream Cutout + Card)
   [
     DAILY_EXTRA_ARTWORKS['d-teapot']!,
     DAILY_EXTRA_ARTWORKS['d-ramen']!,
     DAILY_EXTRA_ARTWORKS['d-swan']!,
     STUDIO_ARTWORKS[1]!, // Red Torii at Miyajima
   ],
-  // Tier 3 (4 sheets — Rich Optical Color Separation)
+  // Tier 3 (7 works — 4 sheets: Rich Optical Color Separation & Pigment Craft)
   [
     DAILY_EXTRA_ARTWORKS['d-camera']!,
     DAILY_EXTRA_ARTWORKS['d-piano']!,
+    STUDIO_ARTWORKS[2]!, // Botanical Monstera
     STUDIO_ARTWORKS[3]!, // The Red Fox
+    STUDIO_ARTWORKS[4]!, // Coastal Lighthouse
     STUDIO_ARTWORKS[5]!, // Koi in the Lotus Pond
+    STUDIO_ARTWORKS[7]!, // Morning Espresso
   ],
-  // Tier 4 (4 sheets — Window Mat Invert ◩)
+  // Tier 4 (4 works — 4–5 sheets: Window Mat Invert ◩)
   [
     DAILY_EXTRA_ARTWORKS['d-submarine']!,
     STUDIO_ARTWORKS[6]!, // Kyoto Moon-Gate Pagoda
     STUDIO_ARTWORKS[9]!, // Hot Air Balloon Over Alps
     STUDIO_ARTWORKS[15]!, // The Retro Rocket
   ],
-  // Tier 5 (4–5 sheets — Chiral Flip ⇄)
+  // Tier 5 (5 works — 4–5 sheets: Chiral Flip ⇄ & Five-Sheet Craft)
   [
     DAILY_EXTRA_ARTWORKS['d-flamingo']!,
     STUDIO_ARTWORKS[8]!, // The Blue Whale
     STUDIO_ARTWORKS[10]!, // The Jazz Saxophone
+    STUDIO_ARTWORKS[12]!, // Toucan in the Canopy
     STUDIO_ARTWORKS[13]!, // The Paper Crane
   ],
-  // Tier 6 (4–5 sheets — Flip ⇄ + Window Mat ◩ Finale)
+  // Tier 6 (5 works — 4–5 sheets: Exhibition Finale)
   [
     DAILY_EXTRA_ARTWORKS['d-polarbear']!,
     STUDIO_ARTWORKS[11]!, // The Midnight Cat
+    STUDIO_ARTWORKS[14]!, // The Great Horned Owl
     STUDIO_ARTWORKS[16]!, // Mediterranean Villa
     STUDIO_ARTWORKS[17]!, // The Vintage Bicycle
   ],
 ];
+
+function selectDailyTierArtworkIndex(dayNumber: number, tierIdx: number, poolLen: number): number {
+  const dayIdx = Math.max(0, dayNumber - 1);
+  switch (tierIdx) {
+    case 0:
+      return dayIdx % poolLen;
+    case 1:
+      return (dayIdx + 1) % poolLen;
+    case 2:
+      return (dayIdx * 2 + 1) % poolLen;
+    case 3:
+      return (dayIdx + Math.floor(dayIdx / poolLen) + 2) % poolLen;
+    case 4:
+      return (dayIdx * 2 + Math.floor(dayIdx / poolLen) + 1) % poolLen;
+    default:
+      return (dayIdx * 3 + Math.floor(dayIdx / poolLen) + 2) % poolLen;
+  }
+}
 
 export const DAILY_STAGE_META: readonly { name: string }[] = [
   { name: 'Plate I · Light & Depth' },
@@ -218,7 +243,7 @@ export function getDailyShadowboxes(dayKey: string): ShadowboxLevel[] {
   const out: ShadowboxLevel[] = [];
   for (let tierIdx = 0; tierIdx < DAILY_STAGE_COUNT; tierIdx++) {
     const tierPool = DAILY_TIER_ARTWORKS[tierIdx]!;
-    const artIdx = (dayNumber - 1 + tierIdx) % tierPool.length;
+    const artIdx = selectDailyTierArtworkIndex(dayNumber, tierIdx, tierPool.length);
     const artwork = tierPool[artIdx]!;
 
     out.push(

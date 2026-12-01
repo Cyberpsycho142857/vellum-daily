@@ -5,7 +5,7 @@ import { ArrowRight, Flame, Stack } from '@phosphor-icons/react';
 import './index.css';
 import { getDailyShadowboxes, getDayNumber, getTodayUtcDayKey } from '../shared/levels.ts';
 import { ShadowboxCanvas } from './components/ShadowboxCanvas.tsx';
-import { fetchGameState } from './lib/apiClient.ts';
+import { fetchSplashSummary } from './lib/apiClient.ts';
 
 export const VellumSplash: React.FC = () => {
   const dayKey = useMemo(() => getTodayUtcDayKey(), []);
@@ -13,14 +13,19 @@ export const VellumSplash: React.FC = () => {
   const showcase = useMemo(() => getDailyShadowboxes(dayKey)[2]!, [dayKey]);
 
   const [visibleCount, setVisibleCount] = useState(1);
-  const [craftersToday, setCraftersToday] = useState(78);
-  const [streak, setStreak] = useState(1);
+  const [craftersToday, setCraftersToday] = useState<number | null>(null);
+  const [streak, setStreak] = useState<number | null>(null);
 
   useEffect(() => {
-    void fetchGameState(dayKey).then((res) => {
-      setCraftersToday(res.totalCraftersToday);
-      setStreak(res.player.currentStreak);
+    let cancelled = false;
+    void fetchSplashSummary(dayKey).then((res) => {
+      if (cancelled) return;
+      setCraftersToday(res.craftersToday);
+      setStreak(res.streak);
     });
+    return () => {
+      cancelled = true;
+    };
   }, [dayKey]);
 
   useEffect(() => {
@@ -44,47 +49,49 @@ export const VellumSplash: React.FC = () => {
   };
 
   return (
-    <div className="atelier-desk flex h-dvh w-full items-center justify-center overflow-hidden p-3 sm:p-5">
-      <div className="atelier-card flex h-full max-h-[450px] w-full max-w-[660px] flex-col items-center justify-between gap-4 rounded-3xl p-4 sm:flex-row sm:gap-6 sm:p-6">
-        <div className="flex w-44 shrink-0 flex-col items-center gap-2 sm:w-64">
+    <div className="atelier-desk flex h-dvh w-full items-center justify-center overflow-hidden p-2 sm:p-4">
+      <div className="atelier-card flex max-h-full w-full max-w-[660px] flex-col items-center justify-center gap-2.5 rounded-2xl p-3 min-[460px]:flex-row min-[460px]:gap-5 min-[460px]:rounded-3xl min-[460px]:p-4 sm:gap-6 sm:p-5">
+        <div className="flex w-[min(34dvh,124px)] shrink-0 flex-col items-center gap-1 min-[460px]:w-[min(56dvh,220px)] min-[460px]:gap-1.5">
           <ShadowboxCanvas
             sheets={currentSheets}
             animatedSprings
             ariaLabel={`Vellum Daily #${dayNumber}: ${showcase.stageName}`}
           />
-          <div className="text-center">
-            <div className="font-editorial text-xs font-semibold text-[#1e1b18] italic sm:text-sm">
+          <div className="w-full text-center">
+            <div className="font-editorial truncate text-[11px] leading-tight font-semibold text-[#1e1b18] italic min-[460px]:text-xs sm:text-sm">
               «{showcase.stageName}»
             </div>
             {showcase.artMovement && (
-              <div className="text-[10px] font-medium text-[#726a5f]">{showcase.artMovement}</div>
+              <div className="hidden truncate text-[10px] font-medium text-[#726a5f] [@media(min-height:430px)]:block">
+                {showcase.artMovement}
+              </div>
             )}
           </div>
         </div>
 
-        <div className="flex flex-1 flex-col items-center text-center sm:items-start sm:text-left">
-          <div className="num-tabular inline-flex items-center gap-1.5 rounded-full border border-[#3a2e1e]/16 bg-[#eae3d5] px-2.5 py-0.5 text-[10.5px] font-bold tracking-[0.14em] text-[#544c42] uppercase">
-            <Stack size={13} weight="fill" className="text-[#148052]" />
-            <span>Daily #{String(dayNumber).padStart(3, '0')} · Cut-Paper Shadowbox</span>
+        <div className="flex min-w-0 flex-1 flex-col items-center text-center min-[460px]:items-start min-[460px]:text-left">
+          <div className="num-tabular inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#3a2e1e]/16 bg-[#eae3d5] px-2.5 py-0.5 text-[9.5px] font-bold tracking-[0.11em] whitespace-nowrap text-[#544c42] uppercase min-[460px]:text-[10px]">
+            <Stack size={12} weight="fill" className="shrink-0 text-[#148052]" />
+            <span className="truncate">Daily #{String(dayNumber).padStart(3, '0')} · Cut-Paper Shadowbox</span>
           </div>
 
-          <h1 className="font-editorial mt-2 text-3xl leading-none font-semibold tracking-[0.06em] text-[#1e1b18] uppercase sm:text-4xl">
+          <h1 className="font-editorial mt-1.5 text-2xl leading-none font-semibold tracking-[0.06em] text-[#1e1b18] uppercase min-[460px]:mt-2 min-[460px]:text-3xl sm:text-4xl">
             VELLUM
           </h1>
-          <p className="mt-2 max-w-xs text-xs leading-relaxed text-[#645c52] sm:text-sm">
-            Layer translucent colored vellum, opaque gouache cardstock, and die-cut window mats to
-            assemble 30 illustrated paper-cut artworks — from Red Foxes to Kyoto Torii Gates.
+          <p className="mt-1.5 max-w-[300px] text-[11px] leading-snug text-[#645c52] min-[460px]:text-xs sm:text-sm [@media(max-height:420px)]:line-clamp-1">
+            Layer translucent colored vellum, opaque cardstock, and die-cut window mats to assemble
+            illustrated paper-cut artworks.
           </p>
 
-          <div className="num-tabular mt-3 flex items-center gap-2.5 text-xs font-semibold text-[#564f45]">
-            <span>18 Studio + 6 Daily</span>
+          <div className="num-tabular mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[11px] font-semibold whitespace-nowrap text-[#564f45] min-[460px]:justify-start sm:mt-3 sm:text-xs">
+            <span>30 Artworks · 6 Daily</span>
             <span className="text-[#c5bcb0]">•</span>
-            <span>{craftersToday} Crafters Today</span>
-            {streak > 0 && (
+            <span>{craftersToday !== null ? `${craftersToday} Crafters` : '— Crafters'}</span>
+            {streak !== null && streak > 0 && (
               <>
                 <span className="text-[#c5bcb0]">•</span>
                 <span className="inline-flex items-center gap-0.5 text-[#148052]">
-                  <Flame size={13} weight="fill" />
+                  <Flame size={12} weight="fill" />
                   {streak}d
                 </span>
               </>
@@ -94,10 +101,10 @@ export const VellumSplash: React.FC = () => {
           <button
             type="button"
             onClick={(e) => void handleOpenAtelier(e)}
-            className="craft-btn-ink mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold sm:w-auto"
+            className="craft-btn-ink mt-2.5 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-bold min-[460px]:mt-3 min-[460px]:w-auto min-[460px]:px-5 min-[460px]:py-2.5 min-[460px]:text-sm"
           >
             <span>Open Paper Atelier</span>
-            <ArrowRight size={16} weight="bold" />
+            <ArrowRight size={15} weight="bold" />
           </button>
         </div>
       </div>

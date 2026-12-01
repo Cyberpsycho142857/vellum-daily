@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Check, ShareNetwork, Trophy, X } from '@phosphor-icons/react';
 import type {
   LeaderboardRow,
@@ -19,8 +19,9 @@ type FolioModalProps = {
   leaderboard: LeaderboardRow[];
   percentile: number | null;
   shareToast: string | null;
+  sharing?: boolean;
   onSelectDailyStage: (stageIndex: number) => void;
-  onShareDaily: () => void;
+  onShareDaily: () => void | Promise<void>;
   onClose: () => void;
 };
 
@@ -35,16 +36,30 @@ export const FolioModal: React.FC<FolioModalProps> = ({
   leaderboard,
   percentile,
   shareToast,
+  sharing = false,
   onSelectDailyStage,
   onShareDaily,
   onClose,
 }) => {
+  const [localSharing, setLocalSharing] = useState(false);
+
   if (!open) return null;
 
   const dailySolvedCount = dailyProgress.completedStages.filter(Boolean).length;
   const studioSolvedCount = studioProgress.completed.filter(Boolean).length;
   const totalMoves = dailyProgress.stageMoves.reduce((a, b) => a + b, 0);
   const totalPar = dailyStages.reduce((a, s) => a + s.parMoves, 0);
+  const isBusy = sharing || localSharing;
+
+  const handleShareClick = async () => {
+    if (dailySolvedCount === 0 || isBusy) return;
+    setLocalSharing(true);
+    try {
+      await onShareDaily();
+    } finally {
+      setLocalSharing(false);
+    }
+  };
 
   return (
     <div
@@ -55,7 +70,7 @@ export const FolioModal: React.FC<FolioModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="atelier-card relative w-full max-w-md rounded-2xl p-5 text-[#1e1b18]"
+        className="atelier-card relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-2xl p-4 text-[#1e1b18] sm:p-5"
         onClick={(e) => e.stopPropagation()}
       >
         <button
@@ -67,16 +82,18 @@ export const FolioModal: React.FC<FolioModalProps> = ({
           <X size={15} weight="bold" />
         </button>
 
-        <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-[0.14em] text-[#6e665b] uppercase">
-          <Trophy size={14} weight="fill" className="text-[#c9952a]" />
-          <span>
+        <div className="flex items-center gap-1.5 pr-10 text-[11px] font-bold tracking-[0.14em] text-[#6e665b] uppercase">
+          <Trophy size={14} weight="fill" className="shrink-0 text-[#c9952a]" />
+          <span className="truncate">
             {mode === 'daily'
               ? `Daily #${String(dayNumber).padStart(3, '0')} · Atelier Folio`
-              : `Studio Series · ${studioSolvedCount}/18 Archived`}
+              : mode === 'community'
+                ? 'Community Exhibition · Atelier Folio'
+                : `Studio Series · ${studioSolvedCount}/18 Archived`}
           </span>
         </div>
 
-        <h2 className="font-editorial mt-1 text-2xl font-semibold text-[#1e1b18]">
+        <h2 className="font-editorial mt-1 pr-10 text-xl font-semibold text-[#1e1b18] sm:text-2xl">
           {dailySolvedCount === dailyStages.length
             ? 'All 6 Daily Shadowboxes Complete'
             : `${dailySolvedCount} of ${dailyStages.length} Daily Boxes Crafted`}
@@ -184,11 +201,18 @@ export const FolioModal: React.FC<FolioModalProps> = ({
         <div className="mt-4">
           <button
             type="button"
-            onClick={onShareDaily}
-            className="craft-btn-ink flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold"
+            disabled={dailySolvedCount === 0 || isBusy}
+            onClick={() => void handleShareClick()}
+            className="craft-btn-ink flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45"
           >
             <ShareNetwork size={15} weight="bold" />
-            <span>Post Shadowbox Stamp to Reddit</span>
+            <span>
+              {dailySolvedCount === 0
+                ? 'Solve a Daily Box to Post Stamp'
+                : isBusy
+                  ? 'Posting Shadowbox Stamp…'
+                  : 'Post Shadowbox Stamp to Reddit'}
+            </span>
           </button>
         </div>
 

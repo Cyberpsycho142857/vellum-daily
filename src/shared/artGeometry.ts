@@ -40,7 +40,8 @@ function ellipsePath(cx: number, cy: number, rx: number, ry: number): string {
   const y = f(cy);
   const rxs = f(rx);
   const rys = f(ry);
-  return `M ${xR} ${y} A ${rxs} ${rys} 0 1 0 ${xL} ${y} A ${rxs} ${rys} 0 1 0 ${xR} ${y} Z`;
+  // Uniform CW (+1) sweep so overlapping primitives under nonzero fillRule never cancel
+  return `M ${xR} ${y} A ${rxs} ${rys} 0 1 1 ${xL} ${y} A ${rxs} ${rys} 0 1 1 ${xR} ${y} Z`;
 }
 
 function crescentPath(
@@ -56,27 +57,36 @@ function crescentPath(
   const d = Math.hypot(dx, dy);
   const R1 = r1 * S;
   const R2 = r2 * S;
-  if (d <= Math.abs(R1 - R2) + 0.5 || d >= R1 + R2 - 0.5) {
-    return circlePath(cx1, cy1, r1);
+  if (d >= R1 + R2 - 0.5) {
+    return circlePath(cx1, cy1, r1, false);
+  }
+  if (d <= Math.abs(R1 - R2) + 0.5) {
+    if (R2 >= R1) return '';
+    return `${circlePath(cx1, cy1, r1, false)} ${circlePath(cx2, cy2, r2, true)}`;
   }
   const a = (R1 * R1 - R2 * R2 + d * d) / (2 * d);
+  const b = d - a;
   const h = Math.sqrt(Math.max(0, R1 * R1 - a * a));
   const xm = cx1 * S + (a * dx) / d;
   const ym = cy1 * S + (a * dy) / d;
-  const ix1 = xm + (h * dy) / d;
-  const iy1 = ym - (h * dx) / d;
-  const ix2 = xm - (h * dy) / d;
-  const iy2 = ym + (h * dx) / d;
-  return `M ${ix1.toFixed(2)} ${iy1.toFixed(2)} A ${R1.toFixed(2)} ${R1.toFixed(2)} 0 1 0 ${ix2.toFixed(2)} ${iy2.toFixed(2)} A ${R2.toFixed(2)} ${R2.toFixed(2)} 0 0 1 ${ix1.toFixed(2)} ${iy1.toFixed(2)} Z`;
+  // Traverse outer C1 arc CW (sweep=1) from I_bot to I_top, then inner C2 arc CCW (sweep=0) back to I_bot -> CW (+1)
+  const ixBot = xm - (h * dy) / d;
+  const iyBot = ym + (h * dx) / d;
+  const ixTop = xm + (h * dy) / d;
+  const iyTop = ym - (h * dx) / d;
+  const large1 = a >= 0 ? 1 : 0;
+  const large2 = b < 0 ? 1 : 0;
+  return `M ${ixBot.toFixed(2)} ${iyBot.toFixed(2)} A ${R1.toFixed(2)} ${R1.toFixed(2)} 0 ${large1} 1 ${ixTop.toFixed(2)} ${iyTop.toFixed(2)} A ${R2.toFixed(2)} ${R2.toFixed(2)} 0 ${large2} 0 ${ixBot.toFixed(2)} ${iyBot.toFixed(2)} Z`;
 }
 
 function capsulePath(x1: number, y1: number, x2: number, y2: number, r: number): string {
   const dx = x2 - x1;
   const dy = y2 - y1;
   const len = Math.hypot(dx, dy);
-  if (len < 1e-4) return circlePath(x1, y1, r);
-  const nx = (-dy / len) * r;
-  const ny = (dx / len) * r;
+  if (len < 1e-4) return circlePath(x1, y1, r, false);
+  // Left-hand normal in Y-down screen coords puts interior on the right -> uniform CW (+1) winding
+  const nx = (dy / len) * r;
+  const ny = (-dx / len) * r;
   const rs = f(r);
   const p1x = f(x1 + nx);
   const p1y = f(y1 + ny);
@@ -86,7 +96,7 @@ function capsulePath(x1: number, y1: number, x2: number, y2: number, r: number):
   const p3y = f(y2 - ny);
   const p4x = f(x1 - nx);
   const p4y = f(y1 - ny);
-  return `M ${p1x} ${p1y} L ${p2x} ${p2y} A ${rs} ${rs} 0 0 0 ${p3x} ${p3y} L ${p4x} ${p4y} A ${rs} ${rs} 0 0 0 ${p1x} ${p1y} Z`;
+  return `M ${p1x} ${p1y} L ${p2x} ${p2y} A ${rs} ${rs} 0 0 1 ${p3x} ${p3y} L ${p4x} ${p4y} A ${rs} ${rs} 0 0 1 ${p1x} ${p1y} Z`;
 }
 
 function semiPath(cx: number, cy: number, r: number, dir: 'up' | 'down' | 'left' | 'right'): string {
@@ -118,12 +128,27 @@ function archPath(
   return `M ${f(cx + rOut)} ${f(cy)} A ${ro} ${ro} 0 0 1 ${f(cx - rOut)} ${f(cy)} L ${f(cx - rIn)} ${f(cy)} A ${ri} ${ri} 0 0 0 ${f(cx + rIn)} ${f(cy)} Z`;
 }
 
+/**
+ * Signed polygon area in Y-down SVG coordinates: > 0 is clockwise (CW, +1), < 0 is counter-clockwise (CCW, -1).
+ */
+export function polygonSignedArea(pts: readonly (readonly [number, number])[]): number {
+  let area2 = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xj, yj] = pts[j]!;
+    const [xi, yi] = pts[i]!;
+    area2 += xj * yi - xi * yj;
+  }
+  return area2 * 0.5;
+}
+
 export function compilePrimToSvg(p: ArtPrim): string {
   switch (p.t) {
-    case 'poly':
+    case 'poly': {
+      const pts = polygonSignedArea(p.pts) < 0 ? [...p.pts].reverse() : p.pts;
       return (
-        p.pts.map(([u, v], idx) => `${idx === 0 ? 'M' : 'L'} ${f(u)} ${f(v)}`).join(' ') + ' Z'
+        pts.map(([u, v], idx) => `${idx === 0 ? 'M' : 'L'} ${f(u)} ${f(v)}`).join(' ') + ' Z'
       );
+    }
     case 'rect':
       return `M ${f(p.x)} ${f(p.y)} H ${f(p.x + p.w)} V ${f(p.y + p.h)} H ${f(p.x)} Z`;
     case 'circle':

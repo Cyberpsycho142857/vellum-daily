@@ -3,8 +3,18 @@
  * Crisp translucent vellum rustles, matte cardstock turns, ascending harmony cues, and gallery chords.
  */
 
+const MUTE_STORAGE_KEY = 'vellum:v3:muted';
+
 let audioCtx: AudioContext | null = null;
-let muted = false;
+let cachedSlideBuffer: AudioBuffer | null = null;
+let muted = (() => {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(MUTE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+})();
 
 function getCtx(): AudioContext | null {
   if (muted || typeof window === 'undefined') return null;
@@ -25,12 +35,44 @@ function getCtx(): AudioContext | null {
   return audioCtx;
 }
 
+export function unlockAudio(): void {
+  void getCtx();
+}
+
 export function setSoundMuted(nextMuted: boolean): void {
   muted = nextMuted;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(MUTE_STORAGE_KEY, nextMuted ? '1' : '0');
+    } catch {
+      // ignore storage errors in restricted webviews
+    }
+  }
 }
 
 export function isSoundMuted(): boolean {
   return muted;
+}
+
+function getSlideNoiseBuffer(ctx: AudioContext, dur: number): AudioBuffer {
+  const expectedLength = Math.floor(ctx.sampleRate * dur);
+  if (
+    cachedSlideBuffer &&
+    cachedSlideBuffer.sampleRate === ctx.sampleRate &&
+    cachedSlideBuffer.length === expectedLength
+  ) {
+    return cachedSlideBuffer;
+  }
+  const buffer = ctx.createBuffer(1, expectedLength, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < expectedLength; i++) {
+    const white = Math.random() * 2 - 1;
+    last = (last + 0.15 * white) / 1.15;
+    data[i] = last * 2.5;
+  }
+  cachedSlideBuffer = buffer;
+  return buffer;
 }
 
 export function playVellumSlide(pitchFactor = 1): void {
@@ -39,18 +81,8 @@ export function playVellumSlide(pitchFactor = 1): void {
   const now = ctx.currentTime;
   const dur = 0.12;
 
-  const bufferSize = Math.floor(ctx.sampleRate * dur);
-  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  let last = 0;
-  for (let i = 0; i < bufferSize; i++) {
-    const white = Math.random() * 2 - 1;
-    last = (last + 0.15 * white) / 1.15;
-    data[i] = last * 2.5;
-  }
-
   const noise = ctx.createBufferSource();
-  noise.buffer = buffer;
+  noise.buffer = getSlideNoiseBuffer(ctx, dur);
 
   const filter = ctx.createBiquadFilter();
   filter.type = 'bandpass';
