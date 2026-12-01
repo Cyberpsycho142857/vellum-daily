@@ -14,6 +14,8 @@ import {
   getStudioSeriesLevels,
 } from './levels.ts';
 import {
+  ART_STAMP_PRIMS,
+  ART_STAMP_SHAPES,
   CHIRAL_SHAPES,
   compareShadowboxGrids,
   compositeShadowboxGrid,
@@ -115,15 +117,29 @@ function verifySingleLevel(level: ShadowboxLevel): void {
   );
 }
 
-void describe('VELLUM 24-shape chirality, 18 Studio Paintings & 25-day Daily Exhibition verification', async () => {
-  await it('proves all 11 CHIRAL_SHAPES are mathematically non-mirror-symmetric', () => {
-    assert.equal(CHIRAL_SHAPES.length, 11);
+void describe('VELLUM 36-shape chirality, 12 Art Stamps, 18 Studio Paintings & 25-day Daily Exhibition verification', async () => {
+  await it('proves all 21 CHIRAL_SHAPES are mathematically non-mirror-symmetric and all 12 Art Stamps stay inside mount bounds', () => {
+    assert.equal(CHIRAL_SHAPES.length, 21);
     for (const shape of CHIRAL_SHAPES) {
       assert.equal(
         isShapeStrictlyChiral(shape),
         true,
         `Shape ${shape} is NOT strictly chiral — a rotation matches its mirror!`
       );
+    }
+    assert.equal(ART_STAMP_SHAPES.length, 12);
+    for (const [stampId, prims] of Object.entries(ART_STAMP_PRIMS)) {
+      let outOfMount = 0;
+      for (let r = 0; r < 60; r++) {
+        const v = (r + 0.5) / 60;
+        for (let c = 0; c < 60; c++) {
+          const u = (c + 0.5) / 60;
+          if ((u < 0.06 || u > 0.94 || v < 0.06 || v > 0.94) && samplePrimsUnit(prims, u, v)) {
+            outOfMount++;
+          }
+        }
+      }
+      assert.equal(outOfMount, 0, `Art stamp ${stampId} protrudes outside [0.06, 0.94] mount`);
     }
   });
 
@@ -183,6 +199,43 @@ void describe('VELLUM 24-shape chirality, 18 Studio Paintings & 25-day Daily Exh
             assert.ok(
               polygonSignedArea(pts) > 0,
               `${art.id}/${sheet.layerId} compiled poly must be strictly CW (>0)`
+            );
+          } else if (prim.t === 'bezier') {
+            // Parse & flatten actual emitted SVG M/L/C commands to verify strict CW (+1) winding
+            const tokens = svg.match(/[MLC]|-?\d+(?:\.\d+)?/g) ?? [];
+            const pts: [number, number][] = [];
+            let i = 0;
+            let cx = 0;
+            let cy = 0;
+            while (i < tokens.length) {
+              const cmd = tokens[i++];
+              if (cmd === 'M' || cmd === 'L') {
+                cx = Number(tokens[i++]);
+                cy = Number(tokens[i++]);
+                pts.push([cx, cy]);
+              } else if (cmd === 'C') {
+                const c1x = Number(tokens[i++]);
+                const c1y = Number(tokens[i++]);
+                const c2x = Number(tokens[i++]);
+                const c2y = Number(tokens[i++]);
+                const x = Number(tokens[i++]);
+                const y = Number(tokens[i++]);
+                for (let s = 1; s <= 10; s++) {
+                  const t = s / 10;
+                  const mt = 1 - t;
+                  pts.push([
+                    mt * mt * mt * cx + 3 * mt * mt * t * c1x + 3 * mt * t * t * c2x + t * t * t * x,
+                    mt * mt * mt * cy + 3 * mt * mt * t * c1y + 3 * mt * t * t * c2y + t * t * t * y,
+                  ]);
+                }
+                cx = x;
+                cy = y;
+              }
+            }
+            assert.ok(pts.length >= 4, `${art.id}/${sheet.layerId} bezier must emit valid curves`);
+            assert.ok(
+              polygonSignedArea(pts) > 0,
+              `${art.id}/${sheet.layerId} compiled bezier SVG must be strictly CW (>0)`
             );
           } else if (prim.t === 'ellipse' || prim.t === 'capsule' || prim.t === 'semi' || prim.t === 'circle') {
             const arcs = [...svg.matchAll(/A\s+[\d.]+\s+[\d.]+\s+0\s+([01])\s+([01])\s+/g)];

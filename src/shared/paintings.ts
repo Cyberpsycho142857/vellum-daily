@@ -779,9 +779,9 @@ export const COMMUNITY_SIGNATURE_PAINTINGS: readonly (PaintingBlueprint & {
 })[] = [
   {
     id: 'comm-eclipse-lantern',
-    title: 'Eclipse Lantern',
-    artMovement: 'Community Exhibition · Lantern',
-    curatorNote: 'Warm amber glow veiled behind a cobalt arch and carved crescent moon.',
+    title: 'Moonlit Cat & Pines',
+    artMovement: 'Community Atelier · Art Stamps',
+    curatorNote: 'Harvest amber moon rising behind emerald evergreens and a silhouetted vermilion cat.',
     author: 'matisse_studio',
     attempts: 142,
     solves: 118,
@@ -791,10 +791,10 @@ export const COMMUNITY_SIGNATURE_PAINTINGS: readonly (PaintingBlueprint & {
     allowInvert: false,
     allowColorSwap: false,
     sheets: [
-      { shape: 'half-disc', pigment: 1, material: 'vellum', rotation: 3 },
-      { shape: 'bauhaus-arch', pigment: 2, material: 'vellum', rotation: 0 },
-      { shape: 'crescent-cut', pigment: 0, material: 'cutout', rotation: 2 },
-      { shape: 'pillar-bar', pigment: 4, material: 'card', rotation: 3 },
+      { shape: 'offset-orb', pigment: 1, material: 'vellum', rotation: 0 },
+      { shape: 'stamp-pine', pigment: 2, material: 'vellum', rotation: 0 },
+      { shape: 'stamp-cat', pigment: 4, material: 'card', rotation: 0 },
+      { shape: 'stamp-cloud', pigment: 0, material: 'cutout', rotation: 0 },
     ],
   },
   {
@@ -819,9 +819,9 @@ export const COMMUNITY_SIGNATURE_PAINTINGS: readonly (PaintingBlueprint & {
   },
   {
     id: 'comm-fuji-bridge',
-    title: 'Bridge Beneath Fuji',
-    artMovement: 'Community Exhibition · Ukiyo-e',
-    curatorNote: 'A golden mountain spire framed behind an indigo viaduct and vermilion river.',
+    title: 'Sunset Torii & Wave',
+    artMovement: 'Community Atelier · Ukiyo-e Stamps',
+    curatorNote: 'Golden dusk sun meeting a curling indigo Great Wave behind a crimson Shinto Torii.',
     author: 'nordic_ash',
     attempts: 96,
     solves: 68,
@@ -831,10 +831,10 @@ export const COMMUNITY_SIGNATURE_PAINTINGS: readonly (PaintingBlueprint & {
     allowInvert: false,
     allowColorSwap: false,
     sheets: [
-      { shape: 'peak-cone', pigment: 1, material: 'vellum', rotation: 0 },
-      { shape: 'arch-bridge', pigment: 2, material: 'vellum', rotation: 0 },
-      { shape: 'horizon-slab', pigment: 4, material: 'vellum', rotation: 0 },
-      { shape: 'crescent-cut', pigment: 0, material: 'cutout', rotation: 0 },
+      { shape: 'half-disc', pigment: 1, material: 'vellum', rotation: 3 },
+      { shape: 'stamp-wave', pigment: 2, material: 'vellum', rotation: 0 },
+      { shape: 'stamp-torii', pigment: 4, material: 'card', rotation: 0 },
+      { shape: 'stamp-cloud', pigment: 0, material: 'cutout', rotation: 0 },
     ],
   },
   {
@@ -859,9 +859,9 @@ export const COMMUNITY_SIGNATURE_PAINTINGS: readonly (PaintingBlueprint & {
   },
   {
     id: 'comm-amphora-garden',
-    title: 'Amphora in the Sun',
-    artMovement: 'Community Exhibition · Still Life',
-    curatorNote: 'A cobalt ceramic vessel perched above rolling waves beneath a glowing amber canopy.',
+    title: 'Harbor Sailboat & Gull',
+    artMovement: 'Community Atelier · Maritime Stamps',
+    curatorNote: 'A mirrored vermilion yacht cutting through emerald swells beneath a carved songbird.',
     author: 'washi_craft',
     attempts: 108,
     solves: 83,
@@ -871,10 +871,10 @@ export const COMMUNITY_SIGNATURE_PAINTINGS: readonly (PaintingBlueprint & {
     allowInvert: false,
     allowColorSwap: false,
     sheets: [
-      { shape: 'double-dome', pigment: 2, material: 'vellum', rotation: 3 },
-      { shape: 'quarter-fan', pigment: 1, material: 'vellum', rotation: 1 },
-      { shape: 'chalice-stem', pigment: 4, material: 'card', rotation: 0, flipped: true },
-      { shape: 'dot-triad', pigment: 0, material: 'cutout', rotation: 1, flipped: true },
+      { shape: 'offset-orb', pigment: 1, material: 'vellum', rotation: 1 },
+      { shape: 'stamp-wave', pigment: 2, material: 'vellum', rotation: 0 },
+      { shape: 'stamp-sailboat', pigment: 4, material: 'card', rotation: 0, flipped: true },
+      { shape: 'stamp-bird', pigment: 0, material: 'cutout', rotation: 0, flipped: false },
     ],
   },
   {

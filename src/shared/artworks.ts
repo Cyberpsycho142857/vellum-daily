@@ -214,11 +214,55 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         material: 'vellum',
         rotation: 0,
         prims: [
-          { t: 'circle', cx: 0.32, cy: 0.38, r: 0.21 },
-          { t: 'circle', cx: 0.68, cy: 0.34, r: 0.19 },
-          { t: 'ellipse', cx: 0.5, cy: 0.25, rx: 0.15, ry: 0.17 },
-          { t: 'capsule', x1: 0.36, y1: 0.48, x2: 0.47, y2: 0.66, r: 0.025 },
-          { t: 'capsule', x1: 0.64, y1: 0.44, x2: 0.53, y2: 0.66, r: 0.025 },
+          // Left sculpted heart-lobed Matisse Monstera frond
+          {
+            t: 'bezier',
+            start: [0.43, 0.51],
+            segs: [
+              ['C', 0.32, 0.59, 0.14, 0.54, 0.11, 0.39],
+              ['C', 0.09, 0.25, 0.21, 0.16, 0.33, 0.21],
+              ['C', 0.43, 0.25, 0.49, 0.39, 0.43, 0.51],
+            ],
+          },
+          // Right sweeping heart-lobed Monstera frond
+          {
+            t: 'bezier',
+            start: [0.57, 0.48],
+            segs: [
+              ['C', 0.52, 0.35, 0.59, 0.19, 0.72, 0.17],
+              ['C', 0.85, 0.15, 0.91, 0.29, 0.87, 0.42],
+              ['C', 0.83, 0.54, 0.66, 0.56, 0.57, 0.48],
+            ],
+          },
+          // Crown upright spade frond
+          {
+            t: 'bezier',
+            start: [0.5, 0.42],
+            segs: [
+              ['C', 0.37, 0.4, 0.34, 0.24, 0.41, 0.14],
+              ['C', 0.45, 0.09, 0.55, 0.09, 0.59, 0.14],
+              ['C', 0.66, 0.24, 0.63, 0.4, 0.5, 0.42],
+            ],
+          },
+          // Gently arching curved botanical stems into the pot
+          {
+            t: 'bezier',
+            start: [0.35, 0.47],
+            segs: [
+              ['C', 0.41, 0.54, 0.44, 0.6, 0.45, 0.66],
+              ['L', 0.5, 0.66],
+              ['C', 0.49, 0.58, 0.45, 0.51, 0.39, 0.44],
+            ],
+          },
+          {
+            t: 'bezier',
+            start: [0.65, 0.44],
+            segs: [
+              ['C', 0.59, 0.51, 0.55, 0.58, 0.54, 0.66],
+              ['L', 0.49, 0.66],
+              ['C', 0.51, 0.58, 0.55, 0.5, 0.61, 0.41],
+            ],
+          },
         ],
       },
       {
@@ -228,14 +272,38 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         material: 'vellum',
         rotation: 0,
         prims: [
-          // Left notched monstera leaf
-          { t: 'ellipse', cx: 0.33, cy: 0.41, rx: 0.18, ry: 0.16 },
-          // Right notched monstera leaf
-          { t: 'ellipse', cx: 0.67, cy: 0.37, rx: 0.17, ry: 0.15 },
-          // Center upper crown leaf
-          { t: 'circle', cx: 0.5, cy: 0.26, r: 0.13 },
-          // Pot rim shadow band
-          { t: 'rect', x: 0.31, y: 0.61, w: 0.38, h: 0.065 },
+          // Left lush canopy overlay (creates sunlit amber rim + deep botanical emerald body!)
+          {
+            t: 'bezier',
+            start: [0.44, 0.53],
+            segs: [
+              ['C', 0.32, 0.6, 0.15, 0.56, 0.14, 0.42],
+              ['C', 0.13, 0.29, 0.25, 0.22, 0.36, 0.26],
+              ['C', 0.45, 0.3, 0.5, 0.42, 0.44, 0.53],
+            ],
+          },
+          // Right lush canopy overlay
+          {
+            t: 'bezier',
+            start: [0.56, 0.5],
+            segs: [
+              ['C', 0.52, 0.38, 0.59, 0.24, 0.71, 0.22],
+              ['C', 0.82, 0.2, 0.88, 0.33, 0.84, 0.45],
+              ['C', 0.8, 0.56, 0.65, 0.58, 0.56, 0.5],
+            ],
+          },
+          // Upper center heart frond overlay
+          {
+            t: 'bezier',
+            start: [0.5, 0.43],
+            segs: [
+              ['C', 0.39, 0.41, 0.36, 0.28, 0.42, 0.18],
+              ['C', 0.46, 0.13, 0.54, 0.13, 0.58, 0.18],
+              ['C', 0.64, 0.28, 0.61, 0.41, 0.5, 0.43],
+            ],
+          },
+          // Sculpted pot rim shadow band
+          { t: 'rect', x: 0.31, y: 0.62, w: 0.38, h: 0.06 },
         ],
       },
       {
@@ -245,20 +313,37 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         material: 'vellum',
         rotation: 0,
         prims: [
-          // Flared rim
-          { t: 'rect', x: 0.28, y: 0.6, w: 0.44, h: 0.075 },
-          // Tapered ceramic body
+          // Softly rounded terracotta collar rim
           {
-            t: 'poly',
-            pts: [
-              [0.32, 0.675],
-              [0.68, 0.675],
-              [0.61, 0.9],
-              [0.39, 0.9],
+            t: 'bezier',
+            start: [0.29, 0.6],
+            segs: [
+              ['C', 0.26, 0.6, 0.26, 0.68, 0.3, 0.68],
+              ['L', 0.7, 0.68],
+              ['C', 0.74, 0.68, 0.74, 0.6, 0.71, 0.6],
             ],
           },
-          // Warm sunlit wall beam upper-left
-          { t: 'semi', cx: 0.5, cy: 0.12, r: 0.12, dir: 'down' },
+          // Gently curved amphora ceramic pot body
+          {
+            t: 'bezier',
+            start: [0.32, 0.68],
+            segs: [
+              ['L', 0.68, 0.68],
+              ['C', 0.68, 0.78, 0.64, 0.86, 0.6, 0.88],
+              ['L', 0.4, 0.88],
+              ['C', 0.36, 0.86, 0.32, 0.78, 0.32, 0.68],
+            ],
+          },
+          // Terracotta drip saucer dish beneath pot
+          {
+            t: 'bezier',
+            start: [0.31, 0.87],
+            segs: [
+              ['L', 0.69, 0.87],
+              ['C', 0.68, 0.91, 0.62, 0.92, 0.5, 0.92],
+              ['C', 0.38, 0.92, 0.32, 0.91, 0.31, 0.87],
+            ],
+          },
         ],
       },
       {
@@ -268,12 +353,49 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         material: 'cutout',
         rotation: 0,
         prims: [
-          // Characteristic Matisse monstera slits!
-          { t: 'capsule', x1: 0.17, y1: 0.38, x2: 0.28, y2: 0.41, r: 0.022 },
-          { t: 'capsule', x1: 0.21, y1: 0.49, x2: 0.31, y2: 0.47, r: 0.022 },
-          { t: 'capsule', x1: 0.72, y1: 0.34, x2: 0.83, y2: 0.31, r: 0.022 },
-          { t: 'capsule', x1: 0.71, y1: 0.44, x2: 0.82, y2: 0.45, r: 0.022 },
-          { t: 'circle', cx: 0.5, cy: 0.25, r: 0.036 },
+          // Sculpted hand-scissored teardrop Matisse fenestrations on left frond
+          {
+            t: 'bezier',
+            start: [0.12, 0.35],
+            segs: [
+              ['C', 0.18, 0.33, 0.26, 0.36, 0.29, 0.4],
+              ['C', 0.25, 0.42, 0.17, 0.41, 0.12, 0.39],
+            ],
+          },
+          {
+            t: 'bezier',
+            start: [0.18, 0.49],
+            segs: [
+              ['C', 0.23, 0.46, 0.29, 0.45, 0.33, 0.47],
+              ['C', 0.3, 0.51, 0.24, 0.53, 0.19, 0.53],
+            ],
+          },
+          // Sculpted teardrop fenestrations on right frond
+          {
+            t: 'bezier',
+            start: [0.87, 0.3],
+            segs: [
+              ['C', 0.81, 0.29, 0.74, 0.32, 0.7, 0.36],
+              ['C', 0.75, 0.38, 0.82, 0.36, 0.87, 0.34],
+            ],
+          },
+          {
+            t: 'bezier',
+            start: [0.84, 0.44],
+            segs: [
+              ['C', 0.78, 0.42, 0.72, 0.42, 0.68, 0.44],
+              ['C', 0.72, 0.48, 0.78, 0.49, 0.83, 0.48],
+            ],
+          },
+          // Center teardrop fenestration
+          {
+            t: 'bezier',
+            start: [0.5, 0.2],
+            segs: [
+              ['C', 0.54, 0.23, 0.54, 0.3, 0.5, 0.32],
+              ['C', 0.46, 0.3, 0.46, 0.23, 0.5, 0.2],
+            ],
+          },
         ],
       },
     ],
@@ -297,27 +419,26 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         material: 'vellum',
         rotation: 0,
         prims: [
-          // Seated fox chest/body + huge sweeping curved tail
+          // Graceful seated fox body + sweeping curved flame tail curling up-right
           {
-            t: 'poly',
-            pts: [
-              [0.18, 0.86],
-              [0.24, 0.52],
-              [0.52, 0.52],
-              [0.64, 0.7],
-              [0.86, 0.52],
-              [0.89, 0.74],
-              [0.74, 0.88],
-              [0.18, 0.88],
+            t: 'bezier',
+            start: [0.19, 0.87],
+            segs: [
+              ['C', 0.19, 0.67, 0.24, 0.53, 0.37, 0.51],
+              ['C', 0.49, 0.49, 0.56, 0.62, 0.61, 0.69],
+              ['C', 0.69, 0.59, 0.77, 0.47, 0.88, 0.46],
+              ['C', 0.92, 0.63, 0.86, 0.83, 0.68, 0.88],
+              ['C', 0.51, 0.9, 0.32, 0.89, 0.19, 0.87],
             ],
           },
-          // Head base glow
+          // Soft curved head base glow
           {
-            t: 'poly',
-            pts: [
-              [0.18, 0.38],
-              [0.56, 0.38],
-              [0.37, 0.62],
+            t: 'bezier',
+            start: [0.17, 0.39],
+            segs: [
+              ['C', 0.28, 0.31, 0.46, 0.31, 0.57, 0.39],
+              ['C', 0.54, 0.51, 0.45, 0.59, 0.37, 0.62],
+              ['C', 0.29, 0.59, 0.2, 0.51, 0.17, 0.39],
             ],
           },
         ],
@@ -329,42 +450,42 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         material: 'vellum',
         rotation: 0,
         prims: [
-          // Left tall pointed ear
+          // Left leaf-curved tall fox ear
           {
-            t: 'poly',
-            pts: [
-              [0.2, 0.38],
-              [0.24, 0.16],
-              [0.35, 0.34],
+            t: 'bezier',
+            start: [0.2, 0.39],
+            segs: [
+              ['C', 0.18, 0.29, 0.2, 0.2, 0.24, 0.15],
+              ['C', 0.31, 0.2, 0.35, 0.28, 0.35, 0.36],
             ],
           },
-          // Right tall pointed ear
+          // Right leaf-curved tall fox ear
           {
-            t: 'poly',
-            pts: [
-              [0.39, 0.34],
-              [0.5, 0.16],
-              [0.54, 0.38],
+            t: 'bezier',
+            start: [0.39, 0.36],
+            segs: [
+              ['C', 0.39, 0.28, 0.43, 0.2, 0.5, 0.15],
+              ['C', 0.54, 0.2, 0.56, 0.29, 0.54, 0.39],
             ],
           },
-          // Fox face diamond
+          // Sculpted curved fox face mask
           {
-            t: 'poly',
-            pts: [
-              [0.17, 0.39],
-              [0.37, 0.32],
-              [0.57, 0.39],
-              [0.37, 0.61],
+            t: 'bezier',
+            start: [0.17, 0.39],
+            segs: [
+              ['C', 0.28, 0.31, 0.46, 0.31, 0.57, 0.39],
+              ['C', 0.53, 0.49, 0.44, 0.58, 0.37, 0.61],
+              ['C', 0.3, 0.58, 0.21, 0.49, 0.17, 0.39],
             ],
           },
-          // Bushy tail upper flame
+          // Sweeping russet flame overlay along bushy curved tail
           {
-            t: 'poly',
-            pts: [
-              [0.54, 0.74],
-              [0.86, 0.5],
-              [0.88, 0.74],
-              [0.66, 0.86],
+            t: 'bezier',
+            start: [0.54, 0.74],
+            segs: [
+              ['C', 0.66, 0.61, 0.76, 0.48, 0.88, 0.47],
+              ['C', 0.91, 0.62, 0.84, 0.8, 0.65, 0.85],
+              ['C', 0.58, 0.85, 0.53, 0.8, 0.54, 0.74],
             ],
           },
         ],
@@ -381,22 +502,22 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
             t: 'poly',
             pts: [
               [0.77, 0.12],
-              [0.9, 0.36],
-              [0.64, 0.36],
+              [0.9, 0.35],
+              [0.64, 0.35],
             ],
           },
           {
             t: 'poly',
             pts: [
               [0.77, 0.24],
-              [0.92, 0.52],
-              [0.62, 0.52],
+              [0.91, 0.49],
+              [0.63, 0.49],
             ],
           },
           // Crisp obsidian fox nose tip (overlaps amber + vermilion!)
           { t: 'circle', cx: 0.37, cy: 0.585, r: 0.042 },
-          // Dark paws base
-          { t: 'rect', x: 0.2, y: 0.83, w: 0.32, h: 0.06 },
+          // Curved paws base
+          { t: 'capsule', x1: 0.23, y1: 0.86, x2: 0.49, y2: 0.86, r: 0.03 },
         ],
       },
       {
@@ -406,31 +527,32 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         material: 'cutout',
         rotation: 0,
         prims: [
-          // Left white fox cheek wedge
+          // Left curved white cheek ruff
           {
-            t: 'poly',
-            pts: [
-              [0.16, 0.4],
-              [0.33, 0.48],
-              [0.33, 0.61],
+            t: 'bezier',
+            start: [0.16, 0.4],
+            segs: [
+              ['C', 0.24, 0.43, 0.31, 0.48, 0.33, 0.58],
+              ['C', 0.26, 0.58, 0.18, 0.5, 0.16, 0.4],
             ],
           },
-          // Right white fox cheek wedge
+          // Right curved white cheek ruff
           {
-            t: 'poly',
-            pts: [
-              [0.58, 0.4],
-              [0.41, 0.48],
-              [0.41, 0.61],
+            t: 'bezier',
+            start: [0.58, 0.4],
+            segs: [
+              ['C', 0.56, 0.5, 0.48, 0.58, 0.41, 0.58],
+              ['C', 0.43, 0.48, 0.5, 0.43, 0.58, 0.4],
             ],
           },
-          // Snowy white tail tip!
+          // Sweeping snowy white flame tail brush!
           {
-            t: 'poly',
-            pts: [
-              [0.74, 0.56],
-              [0.88, 0.48],
-              [0.9, 0.72],
+            t: 'bezier',
+            start: [0.74, 0.58],
+            segs: [
+              ['C', 0.79, 0.5, 0.84, 0.46, 0.89, 0.45],
+              ['C', 0.92, 0.56, 0.9, 0.67, 0.84, 0.74],
+              ['C', 0.81, 0.66, 0.77, 0.62, 0.74, 0.58],
             ],
           },
           // Crisp white pine snow highlight
@@ -560,10 +682,30 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         material: 'vellum',
         rotation: 0,
         prims: [
-          { t: 'circle', cx: 0.26, cy: 0.28, r: 0.16 },
-          { t: 'circle', cx: 0.76, cy: 0.74, r: 0.15 },
-          { t: 'circle', cx: 0.22, cy: 0.76, r: 0.1 },
-          { t: 'circle', cx: 0.78, cy: 0.24, r: 0.09 },
+          // Organic notched upper-left lotus pad
+          {
+            t: 'bezier',
+            start: [0.25, 0.28],
+            segs: [
+              ['L', 0.12, 0.21],
+              ['C', 0.18, 0.11, 0.36, 0.11, 0.41, 0.24],
+              ['C', 0.45, 0.37, 0.32, 0.47, 0.19, 0.42],
+              ['C', 0.13, 0.39, 0.11, 0.34, 0.12, 0.3],
+            ],
+          },
+          // Organic notched lower-right lotus pad
+          {
+            t: 'bezier',
+            start: [0.76, 0.74],
+            segs: [
+              ['L', 0.89, 0.67],
+              ['C', 0.92, 0.78, 0.84, 0.9, 0.71, 0.89],
+              ['C', 0.59, 0.87, 0.58, 0.7, 0.67, 0.61],
+              ['C', 0.75, 0.55, 0.84, 0.58, 0.88, 0.63],
+            ],
+          },
+          { t: 'circle', cx: 0.21, cy: 0.77, r: 0.095 },
+          { t: 'circle', cx: 0.79, cy: 0.23, r: 0.088 },
         ],
       },
       {
@@ -583,67 +725,78 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         material: 'card',
         rotation: 0,
         prims: [
-          // Plump Koi head & curved S-body
-          { t: 'ellipse', cx: 0.52, cy: 0.36, rx: 0.12, ry: 0.16 },
-          { t: 'capsule', x1: 0.52, y1: 0.38, x2: 0.42, y2: 0.64, r: 0.088 },
-          // Pectoral side fins
+          // Fluid S-curved swimming Koi silhouette (head -> sweeping waist -> peduncle)
           {
-            t: 'poly',
-            pts: [
-              [0.42, 0.35],
-              [0.28, 0.46],
-              [0.44, 0.49],
+            t: 'bezier',
+            start: [0.55, 0.19],
+            segs: [
+              ['C', 0.66, 0.21, 0.69, 0.36, 0.61, 0.49],
+              ['C', 0.55, 0.58, 0.49, 0.64, 0.51, 0.71],
+              ['L', 0.41, 0.7],
+              ['C', 0.37, 0.59, 0.42, 0.5, 0.43, 0.4],
+              ['C', 0.44, 0.28, 0.47, 0.18, 0.55, 0.19],
             ],
           },
+          // Swept left veil pectoral fin
           {
-            t: 'poly',
-            pts: [
-              [0.62, 0.36],
-              [0.74, 0.49],
-              [0.57, 0.5],
+            t: 'bezier',
+            start: [0.44, 0.34],
+            segs: [
+              ['C', 0.35, 0.36, 0.28, 0.43, 0.27, 0.52],
+              ['C', 0.34, 0.51, 0.41, 0.48, 0.45, 0.44],
             ],
           },
-          // Flowing forked tail fin!
+          // Swept right veil pectoral fin
           {
-            t: 'poly',
-            pts: [
-              [0.42, 0.64],
-              [0.34, 0.85],
-              [0.49, 0.77],
-              [0.62, 0.87],
-              [0.5, 0.65],
+            t: 'bezier',
+            start: [0.63, 0.34],
+            segs: [
+              ['C', 0.72, 0.37, 0.76, 0.45, 0.75, 0.54],
+              ['C', 0.69, 0.52, 0.63, 0.49, 0.59, 0.45],
+            ],
+          },
+          // Lush flowing bifurcated butterfly veil tail fin
+          {
+            t: 'bezier',
+            start: [0.42, 0.68],
+            segs: [
+              ['C', 0.35, 0.75, 0.31, 0.83, 0.36, 0.89],
+              ['C', 0.42, 0.86, 0.46, 0.81, 0.49, 0.79],
+              ['C', 0.53, 0.82, 0.59, 0.88, 0.65, 0.88],
+              ['C', 0.66, 0.8, 0.59, 0.72, 0.5, 0.68],
             ],
           },
         ],
       },
       {
         layerId: 's06-spots',
-        label: 'Calico & Notches',
+        label: 'Calico & Ripples',
         pigment: 0,
         material: 'cutout',
         rotation: 0,
         prims: [
-          // Calico spots on Koi back
-          { t: 'circle', cx: 0.52, cy: 0.33, r: 0.048 },
-          { t: 'circle', cx: 0.44, cy: 0.54, r: 0.042 },
-          // Lily pad notches & pond bubbles
+          // Organic woodblock Kohaku calico saddle patches along curved spine
           {
-            t: 'poly',
-            pts: [
-              [0.26, 0.28],
-              [0.1, 0.22],
-              [0.14, 0.36],
+            t: 'bezier',
+            start: [0.54, 0.25],
+            segs: [
+              ['C', 0.61, 0.26, 0.62, 0.36, 0.56, 0.39],
+              ['C', 0.49, 0.4, 0.46, 0.33, 0.49, 0.27],
+              ['C', 0.5, 0.25, 0.52, 0.25, 0.54, 0.25],
             ],
           },
           {
-            t: 'poly',
-            pts: [
-              [0.76, 0.74],
-              [0.9, 0.68],
-              [0.88, 0.82],
+            t: 'bezier',
+            start: [0.47, 0.51],
+            segs: [
+              ['C', 0.52, 0.52, 0.52, 0.6, 0.46, 0.62],
+              ['C', 0.41, 0.61, 0.41, 0.53, 0.47, 0.51],
             ],
           },
-          { t: 'circle', cx: 0.66, cy: 0.24, r: 0.028 },
+          // Delicate concentric pond water ripples & bubble
+          { t: 'crescent', cx1: 0.68, cy1: 0.28, r1: 0.08, cx2: 0.65, cy2: 0.3, r2: 0.068 },
+          { t: 'crescent', cx1: 0.28, cy1: 0.64, r1: 0.085, cx2: 0.31, cy2: 0.62, r2: 0.072 },
+          { t: 'circle', cx: 0.7, cy: 0.2, r: 0.025 },
         ],
       },
     ],
@@ -773,11 +926,20 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         rotation: 0,
         prims: [
           // Warm café tabletop
-          { t: 'rect', x: 0.08, y: 0.68, w: 0.84, h: 0.22 },
-          // Curved golden croissant resting on right!
-          { t: 'crescent', cx1: 0.75, cy1: 0.76, r1: 0.13, cx2: 0.75, cy2: 0.84, r2: 0.1 },
-          // Warm sunlit window behind cup
-          { t: 'rect', x: 0.14, y: 0.14, w: 0.56, h: 0.44 },
+          { t: 'rect', x: 0.08, y: 0.71, w: 0.84, h: 0.19 },
+          // Sculpted plump curved French croissant resting on right!
+          {
+            t: 'bezier',
+            start: [0.64, 0.72],
+            segs: [
+              ['C', 0.66, 0.58, 0.86, 0.57, 0.9, 0.72],
+              ['C', 0.9, 0.78, 0.85, 0.8, 0.82, 0.76],
+              ['C', 0.8, 0.71, 0.72, 0.71, 0.7, 0.76],
+              ['C', 0.67, 0.8, 0.63, 0.77, 0.64, 0.72],
+            ],
+          },
+          // Warm sunlit café window behind cup
+          { t: 'rect', x: 0.14, y: 0.13, w: 0.56, h: 0.45 },
         ],
       },
       {
@@ -787,19 +949,27 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         material: 'vellum',
         rotation: 0,
         prims: [
-          // Wide rounded cup bowl
-          { t: 'rect', x: 0.22, y: 0.44, w: 0.36, h: 0.12 },
-          { t: 'semi', cx: 0.4, cy: 0.56, r: 0.18, dir: 'down' },
-          // Curved D-handle on right of cup
-          { t: 'ring', cx: 0.59, cy: 0.54, rOut: 0.095, rIn: 0.05 },
-          // Flat ceramic saucer
+          // Graceful tulip-profile ceramic espresso cup bowl
           {
-            t: 'poly',
-            pts: [
-              [0.14, 0.74],
-              [0.66, 0.74],
-              [0.58, 0.81],
-              [0.22, 0.81],
+            t: 'bezier',
+            start: [0.21, 0.44],
+            segs: [
+              ['L', 0.59, 0.44],
+              ['C', 0.59, 0.62, 0.52, 0.72, 0.47, 0.74],
+              ['L', 0.33, 0.74],
+              ['C', 0.28, 0.72, 0.21, 0.62, 0.21, 0.44],
+            ],
+          },
+          // Curved ceramic ear handle
+          { t: 'ring', cx: 0.59, cy: 0.55, rOut: 0.092, rIn: 0.048 },
+          // Gracefully curved bistro saucer
+          {
+            t: 'bezier',
+            start: [0.13, 0.74],
+            segs: [
+              ['L', 0.67, 0.74],
+              ['C', 0.65, 0.81, 0.56, 0.83, 0.4, 0.83],
+              ['C', 0.24, 0.83, 0.15, 0.81, 0.13, 0.74],
             ],
           },
         ],
@@ -812,9 +982,9 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         rotation: 0,
         prims: [
           // Dark roasted coffee interior rim (blends Amber+Cobalt+Vermilion -> Obsidian!)
-          { t: 'ellipse', cx: 0.4, cy: 0.45, rx: 0.16, ry: 0.055 },
-          // Warm café bistro backdrop right
-          { t: 'rect', x: 0.52, y: 0.14, w: 0.38, h: 0.54 },
+          { t: 'ellipse', cx: 0.4, cy: 0.45, rx: 0.175, ry: 0.05 },
+          // Warm café bistro backdrop right (clears croissant silhouette below!)
+          { t: 'rect', x: 0.52, y: 0.13, w: 0.38, h: 0.45 },
         ],
       },
       {
@@ -824,12 +994,42 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         material: 'cutout',
         rotation: 0,
         prims: [
-          // Three graceful curling steam wisps above the espresso!
-          { t: 'capsule', x1: 0.31, y1: 0.36, x2: 0.34, y2: 0.2, r: 0.022 },
-          { t: 'capsule', x1: 0.42, y1: 0.34, x2: 0.39, y2: 0.15, r: 0.022 },
-          { t: 'capsule', x1: 0.51, y1: 0.37, x2: 0.54, y2: 0.22, r: 0.022 },
-          // Glossy ceramic cup reflection
-          { t: 'capsule', x1: 0.28, y1: 0.52, x2: 0.3, y2: 0.64, r: 0.02 },
+          // Left sinuous S-curved rising steam ribbon
+          {
+            t: 'bezier',
+            start: [0.28, 0.38],
+            segs: [
+              ['C', 0.24, 0.31, 0.33, 0.26, 0.29, 0.17],
+              ['C', 0.35, 0.22, 0.35, 0.29, 0.32, 0.38],
+            ],
+          },
+          // Center tall curling steam ribbon
+          {
+            t: 'bezier',
+            start: [0.39, 0.37],
+            segs: [
+              ['C', 0.35, 0.29, 0.45, 0.22, 0.4, 0.12],
+              ['C', 0.47, 0.18, 0.47, 0.28, 0.43, 0.37],
+            ],
+          },
+          // Right delicate steam ribbon
+          {
+            t: 'bezier',
+            start: [0.49, 0.38],
+            segs: [
+              ['C', 0.46, 0.31, 0.55, 0.25, 0.51, 0.18],
+              ['C', 0.57, 0.23, 0.56, 0.31, 0.53, 0.38],
+            ],
+          },
+          // Curved glossy ceramic highlight arc on cup wall
+          {
+            t: 'bezier',
+            start: [0.26, 0.51],
+            segs: [
+              ['C', 0.26, 0.58, 0.29, 0.64, 0.33, 0.67],
+              ['C', 0.31, 0.62, 0.3, 0.57, 0.3, 0.51],
+            ],
+          },
         ],
       },
     ],
@@ -865,33 +1065,32 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         rotation: 0,
         flipped: true,
         prims: [
-          // Broad arched whale head & body
-          { t: 'semi', cx: 0.4, cy: 0.62, r: 0.26, dir: 'up' },
-          { t: 'rect', x: 0.14, y: 0.6, w: 0.52, h: 0.12 },
-          // Sweeping tail stalk + forked tail fluke on right (chiral!)
+          // Continuous iconic Melville breaching whale silhouette with crescent tail fluke!
           {
-            t: 'poly',
-            pts: [
-              [0.6, 0.56],
-              [0.79, 0.48],
-              [0.76, 0.68],
-              [0.62, 0.72],
+            t: 'bezier',
+            start: [0.13, 0.64],
+            segs: [
+              ['C', 0.11, 0.46, 0.24, 0.34, 0.42, 0.36],
+              ['C', 0.57, 0.38, 0.66, 0.52, 0.76, 0.51],
+              ['C', 0.81, 0.45, 0.85, 0.38, 0.9, 0.37],
+              ['C', 0.88, 0.45, 0.86, 0.51, 0.84, 0.54],
+              ['C', 0.88, 0.57, 0.91, 0.61, 0.91, 0.66],
+              ['C', 0.84, 0.66, 0.79, 0.63, 0.75, 0.6],
+              ['C', 0.67, 0.7, 0.54, 0.74, 0.35, 0.73],
+              ['C', 0.21, 0.73, 0.14, 0.7, 0.13, 0.64],
             ],
           },
+          // Rolling curling Nordic ocean waves along bottom
           {
-            t: 'poly',
-            pts: [
-              [0.76, 0.5],
-              [0.9, 0.36],
-              [0.85, 0.53],
-              [0.92, 0.62],
-              [0.74, 0.56],
+            t: 'bezier',
+            start: [0.08, 0.88],
+            segs: [
+              ['C', 0.12, 0.76, 0.24, 0.75, 0.35, 0.83],
+              ['C', 0.44, 0.74, 0.58, 0.74, 0.67, 0.83],
+              ['C', 0.75, 0.76, 0.86, 0.77, 0.92, 0.86],
+              ['L', 0.92, 0.88],
             ],
           },
-          // Lower ocean waves
-          { t: 'semi', cx: 0.22, cy: 0.88, r: 0.14, dir: 'up' },
-          { t: 'semi', cx: 0.5, cy: 0.88, r: 0.15, dir: 'up' },
-          { t: 'semi', cx: 0.78, cy: 0.88, r: 0.14, dir: 'up' },
         ],
       },
       {
@@ -923,11 +1122,33 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         prims: [
           // Bright whale eye
           { t: 'circle', cx: 0.26, cy: 0.54, r: 0.036 },
-          // Belly grooves
-          { t: 'rect', x: 0.16, y: 0.64, w: 0.26, h: 0.03 },
-          // Water fountain spray arcs above forehead!
-          { t: 'capsule', x1: 0.38, y1: 0.35, x2: 0.32, y2: 0.17, r: 0.022 },
-          { t: 'capsule', x1: 0.42, y1: 0.35, x2: 0.5, y2: 0.19, r: 0.022 },
+          // Curved baleen smile / throat groove
+          {
+            t: 'bezier',
+            start: [0.15, 0.64],
+            segs: [
+              ['C', 0.24, 0.65, 0.35, 0.64, 0.43, 0.61],
+              ['C', 0.36, 0.67, 0.24, 0.68, 0.15, 0.67],
+            ],
+          },
+          // Left arching water-spout fountain plume
+          {
+            t: 'bezier',
+            start: [0.38, 0.36],
+            segs: [
+              ['C', 0.36, 0.24, 0.29, 0.17, 0.21, 0.2],
+              ['C', 0.26, 0.12, 0.38, 0.15, 0.41, 0.36],
+            ],
+          },
+          // Right arching water-spout fountain plume
+          {
+            t: 'bezier',
+            start: [0.41, 0.36],
+            segs: [
+              ['C', 0.44, 0.16, 0.55, 0.13, 0.6, 0.22],
+              ['C', 0.52, 0.19, 0.46, 0.25, 0.44, 0.36],
+            ],
+          },
         ],
       },
     ],
@@ -1017,18 +1238,15 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         rotation: 0,
         inverted: true,
         prims: [
-          // Clean arched gallery stamp window (slightly offset so rotation matters!)
+          // Smooth arched gallery stamp window (slightly offset so rotation matters!)
           {
-            t: 'poly',
-            pts: [
-              [0.16, 0.88],
-              [0.16, 0.34],
-              [0.26, 0.18],
-              [0.42, 0.12],
-              [0.58, 0.12],
-              [0.74, 0.18],
-              [0.84, 0.34],
-              [0.84, 0.88],
+            t: 'bezier',
+            start: [0.16, 0.88],
+            segs: [
+              ['L', 0.16, 0.4],
+              ['C', 0.16, 0.18, 0.32, 0.12, 0.5, 0.12],
+              ['C', 0.68, 0.12, 0.84, 0.18, 0.84, 0.4],
+              ['L', 0.84, 0.88],
             ],
           },
         ],
@@ -1066,20 +1284,21 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         rotation: 0,
         flipped: true,
         prims: [
-          // Curved mouthpiece neck
-          { t: 'capsule', x1: 0.24, y1: 0.22, x2: 0.36, y2: 0.16, r: 0.03 },
-          // Main slanted brass body tube
-          { t: 'capsule', x1: 0.36, y1: 0.17, x2: 0.42, y2: 0.72, r: 0.056 },
-          // Curved bottom J-bow
-          { t: 'semi', cx: 0.52, cy: 0.72, r: 0.16, dir: 'down' },
-          // Flared brass bell opening upward-right!
+          // Continuous sinuous J-curved brass alto saxophone silhouette with flared bell!
           {
-            t: 'poly',
-            pts: [
-              [0.56, 0.72],
-              [0.58, 0.46],
-              [0.78, 0.42],
-              [0.7, 0.74],
+            t: 'bezier',
+            start: [0.21, 0.22],
+            segs: [
+              ['C', 0.26, 0.15, 0.35, 0.13, 0.4, 0.18],
+              ['C', 0.44, 0.23, 0.45, 0.45, 0.47, 0.67],
+              ['C', 0.48, 0.74, 0.55, 0.74, 0.57, 0.67],
+              ['C', 0.59, 0.58, 0.58, 0.51, 0.54, 0.46],
+              ['C', 0.62, 0.44, 0.73, 0.42, 0.8, 0.45],
+              ['C', 0.74, 0.52, 0.73, 0.62, 0.71, 0.73],
+              ['C', 0.68, 0.86, 0.58, 0.9, 0.49, 0.89],
+              ['C', 0.37, 0.88, 0.33, 0.76, 0.33, 0.62],
+              ['C', 0.32, 0.43, 0.33, 0.28, 0.31, 0.24],
+              ['C', 0.29, 0.21, 0.25, 0.23, 0.22, 0.26],
             ],
           },
         ],
@@ -1093,31 +1312,77 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         flipped: true,
         prims: [
           // Musical note 1 (upper right)
-          { t: 'circle', cx: 0.72, cy: 0.32, r: 0.052 },
-          { t: 'rect', x: 0.75, y: 0.14, w: 0.032, h: 0.18 },
-          { t: 'rect', x: 0.75, y: 0.14, w: 0.12, h: 0.045 },
+          { t: 'ellipse', cx: 0.7, cy: 0.31, rx: 0.054, ry: 0.042 },
+          { t: 'rect', x: 0.73, y: 0.14, w: 0.032, h: 0.17 },
+          // Swinging curved eighth-note beam
+          {
+            t: 'bezier',
+            start: [0.73, 0.14],
+            segs: [
+              ['C', 0.78, 0.11, 0.83, 0.11, 0.88, 0.14],
+              ['L', 0.88, 0.19],
+              ['C', 0.83, 0.16, 0.78, 0.16, 0.73, 0.19],
+            ],
+          },
           // Musical note 2 (mid right)
-          { t: 'circle', cx: 0.83, cy: 0.3, r: 0.046 },
-          { t: 'rect', x: 0.85, y: 0.14, w: 0.032, h: 0.16 },
-          // Accent brass key buttons
-          { t: 'circle', cx: 0.4, cy: 0.44, r: 0.034 },
-          { t: 'circle', cx: 0.41, cy: 0.56, r: 0.034 },
+          { t: 'ellipse', cx: 0.82, cy: 0.29, rx: 0.05, ry: 0.038 },
+          { t: 'rect', x: 0.848, y: 0.14, w: 0.032, h: 0.15 },
+          // Brass key pearl buttons
+          { t: 'circle', cx: 0.39, cy: 0.42, r: 0.033 },
+          { t: 'circle', cx: 0.4, cy: 0.54, r: 0.033 },
         ],
       },
       {
         layerId: 's11-shine',
-        label: 'Bell Rim & Stars',
+        label: 'Bell Rim & Jazz Stars',
         pigment: 0,
         material: 'cutout',
         rotation: 0,
         flipped: true,
         prims: [
-          // Hollow inside of J-bow & flared brass bell sheen + bright Blue Note stars
-          { t: 'circle', cx: 0.52, cy: 0.71, r: 0.056 },
-          { t: 'ellipse', cx: 0.68, cy: 0.46, rx: 0.085, ry: 0.034 },
-          { t: 'circle', cx: 0.22, cy: 0.48, r: 0.046 },
-          { t: 'circle', cx: 0.24, cy: 0.72, r: 0.038 },
-          { t: 'circle', cx: 0.78, cy: 0.64, r: 0.036 },
+          // Bell interior rim highlight & luminous curved J-bow brass sheen
+          { t: 'ellipse', cx: 0.67, cy: 0.47, rx: 0.095, ry: 0.032 },
+          {
+            t: 'bezier',
+            start: [0.43, 0.77],
+            segs: [
+              ['C', 0.48, 0.84, 0.59, 0.84, 0.64, 0.76],
+              ['C', 0.59, 0.8, 0.49, 0.8, 0.43, 0.77],
+            ],
+          },
+          // Bold 4-point Matisse Jazz cut-out star (upper left)
+          {
+            t: 'bezier',
+            start: [0.22, 0.37],
+            segs: [
+              ['C', 0.24, 0.45, 0.25, 0.46, 0.33, 0.48],
+              ['C', 0.25, 0.5, 0.24, 0.51, 0.22, 0.59],
+              ['C', 0.2, 0.51, 0.19, 0.5, 0.11, 0.48],
+              ['C', 0.19, 0.46, 0.2, 0.45, 0.22, 0.37],
+            ],
+          },
+          // Second bold Matisse Jazz star (lower left)
+          {
+            t: 'bezier',
+            start: [0.23, 0.65],
+            segs: [
+              ['C', 0.25, 0.71, 0.26, 0.72, 0.32, 0.74],
+              ['C', 0.26, 0.76, 0.25, 0.77, 0.23, 0.83],
+              ['C', 0.21, 0.77, 0.2, 0.76, 0.14, 0.74],
+              ['C', 0.2, 0.72, 0.21, 0.71, 0.23, 0.65],
+            ],
+          },
+          // Third Matisse Jazz star (right)
+          {
+            t: 'bezier',
+            start: [0.8, 0.56],
+            segs: [
+              ['C', 0.82, 0.62, 0.83, 0.63, 0.89, 0.65],
+              ['C', 0.83, 0.67, 0.82, 0.68, 0.8, 0.74],
+              ['C', 0.78, 0.68, 0.77, 0.67, 0.71, 0.65],
+              ['C', 0.77, 0.63, 0.78, 0.62, 0.8, 0.56],
+            ],
+          },
         ],
       },
     ],
@@ -1141,7 +1406,7 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         material: 'vellum',
         rotation: 0,
         prims: [
-          { t: 'rect', x: 0.14, y: 0.16, w: 0.72, h: 0.68 },
+          { t: 'rect', x: 0.14, y: 0.14, w: 0.72, h: 0.7 },
           { t: 'rect', x: 0.08, y: 0.82, w: 0.84, h: 0.08 },
         ],
       },
@@ -1153,18 +1418,15 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         rotation: 0,
         inverted: true,
         prims: [
-          // Clean arched window opening (slightly tall so orientation matters!)
+          // Smooth Romanesque arched window aperture!
           {
-            t: 'poly',
-            pts: [
-              [0.2, 0.82],
-              [0.2, 0.36],
-              [0.28, 0.22],
-              [0.42, 0.15],
-              [0.58, 0.15],
-              [0.72, 0.22],
-              [0.8, 0.36],
-              [0.8, 0.82],
+            t: 'bezier',
+            start: [0.2, 0.82],
+            segs: [
+              ['L', 0.2, 0.42],
+              ['C', 0.2, 0.21, 0.34, 0.14, 0.5, 0.14],
+              ['C', 0.66, 0.14, 0.8, 0.21, 0.8, 0.42],
+              ['L', 0.8, 0.82],
             ],
           },
         ],
@@ -1177,51 +1439,59 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         rotation: 0,
         flipped: true,
         prims: [
-          // Cat round head
-          { t: 'circle', cx: 0.44, cy: 0.42, r: 0.115 },
-          // Pointed cat ears
+          // Sleek continuous seated feline silhouette with curved ears & arching haunch!
           {
-            t: 'poly',
-            pts: [
-              [0.33, 0.39],
-              [0.34, 0.23],
-              [0.43, 0.33],
+            t: 'bezier',
+            start: [0.3, 0.82],
+            segs: [
+              ['C', 0.27, 0.67, 0.31, 0.54, 0.36, 0.49],
+              ['C', 0.31, 0.44, 0.31, 0.34, 0.34, 0.23],
+              ['C', 0.38, 0.26, 0.41, 0.3, 0.43, 0.32],
+              ['C', 0.45, 0.31, 0.47, 0.31, 0.49, 0.32],
+              ['C', 0.51, 0.3, 0.54, 0.26, 0.58, 0.23],
+              ['C', 0.6, 0.34, 0.6, 0.44, 0.55, 0.49],
+              ['C', 0.6, 0.57, 0.62, 0.7, 0.61, 0.82],
             ],
           },
+          // Fluid continuous question-mark S-curved feline tail sweeping gracefully right!
           {
-            t: 'poly',
-            pts: [
-              [0.45, 0.33],
-              [0.54, 0.23],
-              [0.55, 0.39],
+            t: 'bezier',
+            start: [0.57, 0.75],
+            segs: [
+              ['C', 0.68, 0.73, 0.73, 0.64, 0.71, 0.53],
+              ['C', 0.69, 0.46, 0.72, 0.41, 0.77, 0.42],
+              ['C', 0.78, 0.45, 0.77, 0.48, 0.75, 0.5],
+              ['C', 0.78, 0.63, 0.74, 0.78, 0.58, 0.82],
             ],
           },
-          // Sleek seated body
-          {
-            t: 'poly',
-            pts: [
-              [0.35, 0.5],
-              [0.54, 0.5],
-              [0.62, 0.82],
-              [0.28, 0.82],
-            ],
-          },
-          // Upright curving S-tail sweeping right (strictly chiral!)
-          { t: 'capsule', x1: 0.59, y1: 0.78, x2: 0.73, y2: 0.64, r: 0.04 },
-          { t: 'capsule', x1: 0.73, y1: 0.64, x2: 0.71, y2: 0.45, r: 0.036 },
         ],
       },
       {
         layerId: 's12-eyes',
-        label: 'Cat Eyes & Moon',
+        label: 'Almond Eyes & Moon',
         pigment: 0,
         material: 'cutout',
         rotation: 0,
         flipped: true,
         prims: [
-          // Glowing pair of alert almond cat eyes!
-          { t: 'ellipse', cx: 0.39, cy: 0.415, rx: 0.038, ry: 0.028 },
-          { t: 'ellipse', cx: 0.49, cy: 0.415, rx: 0.038, ry: 0.028 },
+          // Left alert pointed almond cat eye!
+          {
+            t: 'bezier',
+            start: [0.36, 0.41],
+            segs: [
+              ['C', 0.38, 0.375, 0.425, 0.38, 0.44, 0.42],
+              ['C', 0.42, 0.445, 0.375, 0.44, 0.36, 0.41],
+            ],
+          },
+          // Right alert pointed almond cat eye!
+          {
+            t: 'bezier',
+            start: [0.56, 0.41],
+            segs: [
+              ['C', 0.545, 0.44, 0.5, 0.445, 0.48, 0.42],
+              ['C', 0.495, 0.38, 0.54, 0.375, 0.56, 0.41],
+            ],
+          },
           // Crescent moon outside the window upper-right!
           { t: 'crescent', cx1: 0.68, cy1: 0.28, r1: 0.088, cx2: 0.73, cy2: 0.24, r2: 0.072 },
           // Starlit sill highlights in cobalt wall corners
@@ -1751,18 +2021,15 @@ export const STUDIO_ARTWORKS: readonly IllustratedArtwork[] = [
         rotation: 0,
         inverted: true,
         prims: [
-          // Full-height arched coastal doorway opening!
+          // Smooth arched coastal courtyard doorway opening!
           {
-            t: 'poly',
-            pts: [
-              [0.18, 0.88],
-              [0.18, 0.38],
-              [0.28, 0.2],
-              [0.44, 0.13],
-              [0.56, 0.13],
-              [0.72, 0.2],
-              [0.82, 0.38],
-              [0.82, 0.88],
+            t: 'bezier',
+            start: [0.18, 0.88],
+            segs: [
+              ['L', 0.18, 0.42],
+              ['C', 0.18, 0.2, 0.33, 0.13, 0.5, 0.13],
+              ['C', 0.67, 0.13, 0.82, 0.2, 0.82, 0.42],
+              ['L', 0.82, 0.88],
             ],
           },
         ],
@@ -1952,19 +2219,27 @@ export const DAILY_EXTRA_ARTWORKS: Record<string, IllustratedArtwork> = {
         material: 'vellum',
         rotation: 0,
         prims: [
-          // Small triangular foresail (blends emerald where sun hits!)
+          // Wind-billowed curved jib foresail (blends emerald where sun hits!)
           {
-            t: 'poly',
-            pts: [
-              [0.54, 0.24],
-              [0.78, 0.62],
-              [0.54, 0.62],
+            t: 'bezier',
+            start: [0.54, 0.23],
+            segs: [
+              ['C', 0.69, 0.36, 0.77, 0.5, 0.8, 0.62],
+              ['C', 0.7, 0.6, 0.61, 0.6, 0.54, 0.62],
+              ['C', 0.58, 0.49, 0.58, 0.35, 0.54, 0.23],
             ],
           },
-          // Rolling cobalt sea waves
-          { t: 'semi', cx: 0.22, cy: 0.88, r: 0.16, dir: 'up' },
-          { t: 'semi', cx: 0.5, cy: 0.88, r: 0.17, dir: 'up' },
-          { t: 'semi', cx: 0.78, cy: 0.88, r: 0.16, dir: 'up' },
+          // Curling rolling harbor swells
+          {
+            t: 'bezier',
+            start: [0.08, 0.89],
+            segs: [
+              ['C', 0.13, 0.74, 0.27, 0.73, 0.37, 0.82],
+              ['C', 0.46, 0.73, 0.61, 0.73, 0.7, 0.82],
+              ['C', 0.78, 0.75, 0.87, 0.76, 0.92, 0.86],
+              ['L', 0.92, 0.89],
+            ],
+          },
         ],
       },
       {
@@ -1974,23 +2249,25 @@ export const DAILY_EXTRA_ARTWORKS: Record<string, IllustratedArtwork> = {
         material: 'card',
         rotation: 0,
         prims: [
-          // Tall dramatic mainsail
+          // Gracefully wind-filled sweeping mainsail
           {
-            t: 'poly',
-            pts: [
-              [0.49, 0.14],
-              [0.49, 0.63],
-              [0.18, 0.63],
+            t: 'bezier',
+            start: [0.49, 0.13],
+            segs: [
+              ['C', 0.52, 0.31, 0.52, 0.49, 0.5, 0.63],
+              ['C', 0.38, 0.61, 0.27, 0.61, 0.17, 0.64],
+              ['C', 0.23, 0.43, 0.35, 0.24, 0.49, 0.13],
             ],
           },
-          // Sleek yacht hull!
+          // Sleek curved sheer-line clipper yacht hull!
           {
-            t: 'poly',
-            pts: [
-              [0.14, 0.67],
-              [0.84, 0.67],
-              [0.72, 0.81],
-              [0.24, 0.81],
+            t: 'bezier',
+            start: [0.14, 0.66],
+            segs: [
+              ['C', 0.38, 0.7, 0.64, 0.7, 0.86, 0.65],
+              ['C', 0.81, 0.76, 0.73, 0.81, 0.65, 0.81],
+              ['L', 0.26, 0.81],
+              ['C', 0.19, 0.79, 0.16, 0.73, 0.14, 0.66],
             ],
           },
         ],
@@ -2284,10 +2561,31 @@ export const DAILY_EXTRA_ARTWORKS: Record<string, IllustratedArtwork> = {
         material: 'cutout',
         rotation: 0,
         prims: [
-          // Rising ramen steam ribbons
-          { t: 'capsule', x1: 0.28, y1: 0.44, x2: 0.31, y2: 0.18, r: 0.028 },
-          { t: 'capsule', x1: 0.48, y1: 0.42, x2: 0.45, y2: 0.14, r: 0.028 },
-          { t: 'capsule', x1: 0.66, y1: 0.44, x2: 0.69, y2: 0.2, r: 0.028 },
+          // Three graceful sinuous curling ramen steam ribbons!
+          {
+            t: 'bezier',
+            start: [0.27, 0.45],
+            segs: [
+              ['C', 0.23, 0.36, 0.34, 0.28, 0.29, 0.17],
+              ['C', 0.36, 0.23, 0.36, 0.34, 0.32, 0.45],
+            ],
+          },
+          {
+            t: 'bezier',
+            start: [0.46, 0.43],
+            segs: [
+              ['C', 0.41, 0.33, 0.53, 0.24, 0.47, 0.13],
+              ['C', 0.55, 0.2, 0.55, 0.32, 0.51, 0.43],
+            ],
+          },
+          {
+            t: 'bezier',
+            start: [0.64, 0.44],
+            segs: [
+              ['C', 0.6, 0.35, 0.71, 0.28, 0.67, 0.18],
+              ['C', 0.73, 0.24, 0.73, 0.34, 0.69, 0.44],
+            ],
+          },
           // Round white naruto fishcake disc peeking from bowl!
           { t: 'circle', cx: 0.34, cy: 0.51, r: 0.078 },
         ],
@@ -2337,21 +2635,29 @@ export const DAILY_EXTRA_ARTWORKS: Record<string, IllustratedArtwork> = {
         material: 'cutout',
         rotation: 0,
         prims: [
-          // Plump floating swan body & arched tail
-          { t: 'semi', cx: 0.46, cy: 0.72, r: 0.26, dir: 'up' },
+          // Continuous lyrical Matisse S-necked swan silhouette!
           {
-            t: 'poly',
-            pts: [
-              [0.14, 0.62],
-              [0.34, 0.58],
-              [0.24, 0.72],
+            t: 'bezier',
+            start: [0.16, 0.73],
+            segs: [
+              ['C', 0.13, 0.65, 0.14, 0.59, 0.22, 0.56],
+              ['C', 0.29, 0.48, 0.43, 0.45, 0.55, 0.52],
+              ['C', 0.62, 0.45, 0.55, 0.34, 0.61, 0.25],
+              ['C', 0.66, 0.19, 0.77, 0.21, 0.79, 0.31],
+              ['C', 0.78, 0.36, 0.72, 0.36, 0.69, 0.34],
+              ['C', 0.66, 0.39, 0.73, 0.5, 0.72, 0.62],
+              ['C', 0.71, 0.69, 0.66, 0.73, 0.58, 0.73],
             ],
           },
-          // Graceful curved S-neck rising to head!
-          { t: 'capsule', x1: 0.64, y1: 0.66, x2: 0.66, y2: 0.34, r: 0.044 },
-          { t: 'circle', cx: 0.72, cy: 0.32, r: 0.068 },
-          // Water ripple line
-          { t: 'rect', x: 0.16, y: 0.79, w: 0.66, h: 0.036 },
+          // Delicate mirror water ripple ribbon below
+          {
+            t: 'bezier',
+            start: [0.15, 0.79],
+            segs: [
+              ['C', 0.34, 0.77, 0.62, 0.77, 0.83, 0.79],
+              ['C', 0.64, 0.83, 0.34, 0.83, 0.15, 0.79],
+            ],
+          },
         ],
       },
       {
@@ -2363,13 +2669,13 @@ export const DAILY_EXTRA_ARTWORKS: Record<string, IllustratedArtwork> = {
         prims: [
           // Crimson rising sun upper-left
           { t: 'circle', cx: 0.28, cy: 0.24, r: 0.14 },
-          // Sharp crimson swan beak!
+          // Curved crimson swan beak meeting the sculpted head!
           {
-            t: 'poly',
-            pts: [
-              [0.76, 0.29],
-              [0.89, 0.35],
-              [0.76, 0.37],
+            t: 'bezier',
+            start: [0.77, 0.27],
+            segs: [
+              ['C', 0.84, 0.28, 0.89, 0.32, 0.9, 0.36],
+              ['C', 0.85, 0.37, 0.8, 0.36, 0.76, 0.34],
             ],
           },
         ],
@@ -2622,9 +2928,16 @@ export const DAILY_EXTRA_ARTWORKS: Record<string, IllustratedArtwork> = {
         material: 'vellum',
         rotation: 0,
         prims: [
-          { t: 'rect', x: 0.08, y: 0.72, w: 0.84, h: 0.18 },
-          { t: 'semi', cx: 0.26, cy: 0.74, r: 0.14, dir: 'up' },
-          { t: 'semi', cx: 0.74, cy: 0.74, r: 0.14, dir: 'up' },
+          { t: 'rect', x: 0.08, y: 0.73, w: 0.84, h: 0.17 },
+          {
+            t: 'bezier',
+            start: [0.08, 0.74],
+            segs: [
+              ['C', 0.18, 0.63, 0.34, 0.63, 0.44, 0.74],
+              ['L', 0.56, 0.74],
+              ['C', 0.66, 0.63, 0.82, 0.63, 0.92, 0.74],
+            ],
+          },
         ],
       },
       {
@@ -2635,23 +2948,24 @@ export const DAILY_EXTRA_ARTWORKS: Record<string, IllustratedArtwork> = {
         rotation: 0,
         flipped: true,
         prims: [
-          // Plump oval flamingo body
-          { t: 'ellipse', cx: 0.44, cy: 0.48, rx: 0.18, ry: 0.12 },
-          // Sweeping slender S-neck rising to curved head & hooked beak!
-          { t: 'capsule', x1: 0.58, y1: 0.46, x2: 0.64, y2: 0.22, r: 0.034 },
-          { t: 'circle', cx: 0.68, cy: 0.2, r: 0.056 },
+          // Continuous graceful S-necked crimson flamingo torso + curved hooked beak!
           {
-            t: 'poly',
-            pts: [
-              [0.72, 0.18],
-              [0.84, 0.27],
-              [0.74, 0.27],
+            t: 'bezier',
+            start: [0.22, 0.53],
+            segs: [
+              ['C', 0.26, 0.4, 0.41, 0.35, 0.55, 0.41],
+              ['C', 0.62, 0.34, 0.54, 0.22, 0.62, 0.15],
+              ['C', 0.69, 0.1, 0.8, 0.15, 0.83, 0.28],
+              ['C', 0.78, 0.27, 0.75, 0.24, 0.73, 0.22],
+              ['C', 0.7, 0.23, 0.67, 0.23, 0.66, 0.22],
+              ['C', 0.63, 0.27, 0.71, 0.39, 0.63, 0.51],
+              ['C', 0.55, 0.6, 0.36, 0.62, 0.22, 0.53],
             ],
           },
-          // One straight standing leg + one folded triangle leg!
-          { t: 'rect', x: 0.44, y: 0.58, w: 0.032, h: 0.3 },
-          { t: 'capsule', x1: 0.45, y1: 0.6, x2: 0.31, y2: 0.71, r: 0.018 },
-          { t: 'capsule', x1: 0.31, y1: 0.71, x2: 0.46, y2: 0.74, r: 0.018 },
+          // One slender standing leg + one poised folded flamingo leg!
+          { t: 'rect', x: 0.44, y: 0.57, w: 0.032, h: 0.31 },
+          { t: 'capsule', x1: 0.45, y1: 0.59, x2: 0.31, y2: 0.71, r: 0.017 },
+          { t: 'capsule', x1: 0.31, y1: 0.71, x2: 0.46, y2: 0.74, r: 0.017 },
         ],
       },
       {
@@ -2674,7 +2988,15 @@ export const DAILY_EXTRA_ARTWORKS: Record<string, IllustratedArtwork> = {
         rotation: 0,
         flipped: true,
         prims: [
-          { t: 'crescent', cx1: 0.42, cy1: 0.48, r1: 0.11, cx2: 0.47, cy2: 0.42, r2: 0.09 },
+          // Sweeping hand-scissored wing plume curve along flamingo back!
+          {
+            t: 'bezier',
+            start: [0.3, 0.51],
+            segs: [
+              ['C', 0.39, 0.44, 0.49, 0.44, 0.56, 0.48],
+              ['C', 0.48, 0.55, 0.37, 0.56, 0.3, 0.51],
+            ],
+          },
           { t: 'rect', x: 0.16, y: 0.77, w: 0.24, h: 0.03 },
           { t: 'rect', x: 0.58, y: 0.77, w: 0.24, h: 0.03 },
         ],
@@ -2723,18 +3045,15 @@ export const DAILY_EXTRA_ARTWORKS: Record<string, IllustratedArtwork> = {
         rotation: 0,
         inverted: true,
         prims: [
-          // Clean arch opening framing polar horizon!
+          // Smooth arched polar horizon aperture!
           {
-            t: 'poly',
-            pts: [
-              [0.14, 0.88],
-              [0.14, 0.44],
-              [0.24, 0.24],
-              [0.42, 0.16],
-              [0.58, 0.16],
-              [0.76, 0.24],
-              [0.86, 0.44],
-              [0.86, 0.88],
+            t: 'bezier',
+            start: [0.14, 0.88],
+            segs: [
+              ['L', 0.14, 0.45],
+              ['C', 0.14, 0.22, 0.31, 0.15, 0.5, 0.15],
+              ['C', 0.69, 0.15, 0.86, 0.22, 0.86, 0.45],
+              ['L', 0.86, 0.88],
             ],
           },
         ],

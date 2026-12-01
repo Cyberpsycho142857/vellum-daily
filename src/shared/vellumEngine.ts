@@ -1,4 +1,9 @@
-import { getBespokeLayer, samplePrimsUnit } from './artGeometry.ts';
+import {
+  compilePrimsToSvg,
+  getBespokeLayer,
+  samplePrimsUnit,
+  type ArtPrim,
+} from './artGeometry.ts';
 import {
   VERIFY_GRID_SIZE,
   type CompositeSwatchCode,
@@ -51,6 +56,18 @@ export const SHAPE_LABELS: Record<CutoutShapeId, string> = {
   'twin-peaks': 'Twin Peaks',
   'sail-wing': 'Spinnaker Sail',
   'chalice-stem': 'Atelier Pitcher',
+  'stamp-pine': 'Pine Tree',
+  'stamp-cloud': 'Drift Cloud',
+  'stamp-wave': 'Great Wave',
+  'stamp-leaf': 'Monstera',
+  'stamp-cat': 'Seated Cat',
+  'stamp-bird': 'Songbird',
+  'stamp-fish': 'Koi Fish',
+  'stamp-fox': 'Curled Fox',
+  'stamp-torii': 'Torii Gate',
+  'stamp-house': 'Cabin',
+  'stamp-cup': 'Café Cup',
+  'stamp-sailboat': 'Sailboat',
 };
 
 export const CHIRAL_SHAPES: readonly CutoutShapeId[] = [
@@ -65,6 +82,16 @@ export const CHIRAL_SHAPES: readonly CutoutShapeId[] = [
   'twin-peaks',
   'sail-wing',
   'chalice-stem',
+  'stamp-cloud',
+  'stamp-wave',
+  'stamp-leaf',
+  'stamp-cat',
+  'stamp-bird',
+  'stamp-fish',
+  'stamp-fox',
+  'stamp-house',
+  'stamp-cup',
+  'stamp-sailboat',
 ];
 
 export const ARCHITECTURAL_SHAPES: readonly CutoutShapeId[] = [
@@ -83,8 +110,22 @@ export const ARCHITECTURAL_SHAPES: readonly CutoutShapeId[] = [
   'arch-bridge',
 ];
 
-/** Ordered append-only shape registry so ?box= share codes stay 100% backward-compatible */
-export const ALL_SHAPES: readonly CutoutShapeId[] = [
+export const ART_STAMP_SHAPES: readonly CutoutShapeId[] = [
+  'stamp-cat',
+  'stamp-fox',
+  'stamp-bird',
+  'stamp-fish',
+  'stamp-sailboat',
+  'stamp-wave',
+  'stamp-torii',
+  'stamp-pine',
+  'stamp-leaf',
+  'stamp-house',
+  'stamp-cup',
+  'stamp-cloud',
+];
+
+export const GEOMETRIC_SHAPES: readonly CutoutShapeId[] = [
   'half-disc',
   'offset-orb',
   'diag-wedge',
@@ -109,6 +150,23 @@ export const ALL_SHAPES: readonly CutoutShapeId[] = [
   'twin-peaks',
   'sail-wing',
   'chalice-stem',
+];
+
+/** Ordered append-only shape registry so ?box= share codes stay 100% backward-compatible */
+export const ALL_SHAPES: readonly CutoutShapeId[] = [
+  ...GEOMETRIC_SHAPES,
+  'stamp-pine',
+  'stamp-cloud',
+  'stamp-wave',
+  'stamp-leaf',
+  'stamp-cat',
+  'stamp-bird',
+  'stamp-fish',
+  'stamp-fox',
+  'stamp-torii',
+  'stamp-house',
+  'stamp-cup',
+  'stamp-sailboat',
 ];
 
 export function getMaterialLabel(pigment: PigmentBit, material: PaperMaterial): string {
@@ -179,6 +237,296 @@ const CHALICE_SVG =
     ([u, v], idx) => `${idx === 0 ? 'M' : 'L'} ${(u * 240).toFixed(2)} ${(v * 240).toFixed(2)}`
   ).join(' ') + ' Z';
 
+type ArtStampId =
+  | 'stamp-pine'
+  | 'stamp-cloud'
+  | 'stamp-wave'
+  | 'stamp-leaf'
+  | 'stamp-cat'
+  | 'stamp-bird'
+  | 'stamp-fish'
+  | 'stamp-fox'
+  | 'stamp-torii'
+  | 'stamp-house'
+  | 'stamp-cup'
+  | 'stamp-sailboat';
+
+/**
+ * 12 Hand-Scissored Figurative Art Stamps compiled via artGeometry (100% CW SVG + exact math sampling).
+ * Every contour stays strictly inside [0.08, 0.92] so both solid cutouts & inverted Window Mats stay razor-sharp.
+ */
+export const ART_STAMP_PRIMS: Record<ArtStampId, readonly ArtPrim[]> = {
+  // 1. Three-tier Nordic evergreen pine tree (clean single non-overlapping silhouette!)
+  'stamp-pine': [
+    {
+      t: 'poly',
+      pts: [
+        [0.5, 0.11],
+        [0.68, 0.37],
+        [0.59, 0.37],
+        [0.77, 0.6],
+        [0.65, 0.6],
+        [0.84, 0.81],
+        [0.57, 0.81],
+        [0.57, 0.91],
+        [0.43, 0.91],
+        [0.43, 0.81],
+        [0.16, 0.81],
+        [0.35, 0.6],
+        [0.23, 0.6],
+        [0.41, 0.37],
+        [0.32, 0.37],
+      ],
+    },
+  ],
+  // 2. Asymmetric billowing cumulus drift cloud (strictly chiral!)
+  'stamp-cloud': [
+    {
+      t: 'bezier',
+      start: [0.16, 0.52],
+      segs: [
+        ['C', 0.11, 0.52, 0.1, 0.42, 0.17, 0.39],
+        ['C', 0.17, 0.25, 0.33, 0.16, 0.48, 0.22],
+        ['C', 0.55, 0.25, 0.6, 0.31, 0.62, 0.36],
+        ['C', 0.72, 0.33, 0.85, 0.38, 0.87, 0.47],
+        ['C', 0.88, 0.52, 0.82, 0.53, 0.74, 0.53],
+        ['L', 0.16, 0.52],
+      ],
+    },
+  ],
+  // 3. Curling Hokusai / Nordic Great Wave along bottom half (strictly chiral!)
+  'stamp-wave': [
+    {
+      t: 'bezier',
+      start: [0.09, 0.9],
+      segs: [
+        ['L', 0.09, 0.68],
+        ['C', 0.17, 0.55, 0.27, 0.43, 0.43, 0.42],
+        ['C', 0.54, 0.41, 0.61, 0.48, 0.57, 0.56],
+        ['C', 0.53, 0.52, 0.46, 0.52, 0.44, 0.59],
+        ['C', 0.42, 0.67, 0.52, 0.72, 0.62, 0.67],
+        ['C', 0.7, 0.63, 0.78, 0.57, 0.88, 0.63],
+        ['C', 0.91, 0.66, 0.91, 0.74, 0.91, 0.9],
+      ],
+    },
+  ],
+  // 4. Tilted hand-scissored Matisse Monstera leaf with carved side notches (strictly chiral!)
+  'stamp-leaf': [
+    {
+      t: 'bezier',
+      start: [0.22, 0.84],
+      segs: [
+        ['C', 0.13, 0.68, 0.14, 0.49, 0.22, 0.36],
+        ['L', 0.37, 0.43],
+        ['L', 0.28, 0.27],
+        ['C', 0.39, 0.14, 0.6, 0.1, 0.76, 0.16],
+        ['C', 0.88, 0.25, 0.9, 0.43, 0.84, 0.58],
+        ['L', 0.66, 0.53],
+        ['L', 0.79, 0.68],
+        ['C', 0.68, 0.83, 0.48, 0.87, 0.34, 0.81],
+        ['C', 0.29, 0.86, 0.25, 0.9, 0.18, 0.9],
+        ['C', 0.17, 0.87, 0.19, 0.85, 0.22, 0.84],
+      ],
+    },
+  ],
+  // 5. Continuous seated Matisse silhouette cat with pointed ears & question-mark S-tail (strictly chiral!)
+  'stamp-cat': [
+    {
+      t: 'bezier',
+      start: [0.22, 0.88],
+      segs: [
+        ['C', 0.19, 0.71, 0.23, 0.55, 0.29, 0.49],
+        ['C', 0.24, 0.42, 0.24, 0.3, 0.28, 0.17],
+        ['C', 0.33, 0.21, 0.37, 0.26, 0.39, 0.29],
+        ['C', 0.42, 0.28, 0.45, 0.28, 0.48, 0.29],
+        ['C', 0.5, 0.26, 0.54, 0.21, 0.59, 0.17],
+        ['C', 0.62, 0.3, 0.62, 0.42, 0.56, 0.49],
+        ['C', 0.62, 0.58, 0.64, 0.7, 0.63, 0.8],
+        ['C', 0.73, 0.77, 0.78, 0.67, 0.75, 0.55],
+        ['C', 0.73, 0.47, 0.77, 0.41, 0.84, 0.42],
+        ['C', 0.86, 0.46, 0.84, 0.5, 0.81, 0.52],
+        ['C', 0.86, 0.67, 0.81, 0.85, 0.61, 0.88],
+      ],
+    },
+  ],
+  // 6. Soaring Charley Harper songbird with swept wing, pointed beak & fanned tail (strictly chiral!)
+  'stamp-bird': [
+    {
+      t: 'bezier',
+      start: [0.12, 0.62],
+      segs: [
+        ['C', 0.22, 0.56, 0.31, 0.5, 0.36, 0.45],
+        ['C', 0.29, 0.34, 0.27, 0.2, 0.35, 0.13],
+        ['C', 0.48, 0.18, 0.58, 0.3, 0.61, 0.4],
+        ['C', 0.66, 0.35, 0.75, 0.34, 0.8, 0.41],
+        ['L', 0.9, 0.45],
+        ['L', 0.79, 0.51],
+        ['C', 0.74, 0.66, 0.56, 0.76, 0.36, 0.72],
+        ['L', 0.14, 0.78],
+        ['C', 0.18, 0.71, 0.18, 0.66, 0.12, 0.62],
+      ],
+    },
+  ],
+  // 7. Fluid S-curved Japanese woodblock Koi fish with butterfly veil tail (strictly chiral!)
+  'stamp-fish': [
+    {
+      t: 'bezier',
+      start: [0.56, 0.14],
+      segs: [
+        ['C', 0.69, 0.17, 0.73, 0.33, 0.64, 0.48],
+        ['C', 0.73, 0.48, 0.78, 0.53, 0.78, 0.6],
+        ['C', 0.7, 0.59, 0.63, 0.56, 0.58, 0.55],
+        ['C', 0.55, 0.61, 0.54, 0.66, 0.57, 0.71],
+        ['C', 0.67, 0.76, 0.73, 0.83, 0.69, 0.9],
+        ['C', 0.61, 0.89, 0.54, 0.84, 0.49, 0.81],
+        ['C', 0.44, 0.84, 0.37, 0.89, 0.3, 0.89],
+        ['C', 0.27, 0.81, 0.33, 0.73, 0.41, 0.68],
+        ['C', 0.38, 0.59, 0.4, 0.51, 0.41, 0.44],
+        ['C', 0.32, 0.47, 0.25, 0.45, 0.22, 0.37],
+        ['C', 0.29, 0.32, 0.37, 0.31, 0.43, 0.33],
+        ['C', 0.45, 0.21, 0.49, 0.13, 0.56, 0.14],
+      ],
+    },
+  ],
+  // 8. Curled Charley Harper red fox silhouette with tall ears & sweeping flame tail (strictly chiral!)
+  'stamp-fox': [
+    {
+      t: 'bezier',
+      start: [0.16, 0.86],
+      segs: [
+        ['C', 0.16, 0.68, 0.21, 0.55, 0.28, 0.51],
+        ['C', 0.21, 0.46, 0.16, 0.4, 0.18, 0.34],
+        ['C', 0.17, 0.25, 0.2, 0.17, 0.24, 0.13],
+        ['C', 0.3, 0.18, 0.34, 0.25, 0.35, 0.31],
+        ['L', 0.41, 0.31],
+        ['C', 0.42, 0.25, 0.46, 0.18, 0.52, 0.13],
+        ['C', 0.56, 0.17, 0.58, 0.26, 0.56, 0.35],
+        ['C', 0.57, 0.43, 0.52, 0.5, 0.49, 0.54],
+        ['C', 0.55, 0.58, 0.59, 0.65, 0.62, 0.7],
+        ['C', 0.7, 0.59, 0.78, 0.46, 0.89, 0.45],
+        ['C', 0.92, 0.63, 0.85, 0.83, 0.66, 0.88],
+        ['C', 0.48, 0.9, 0.3, 0.89, 0.16, 0.86],
+      ],
+    },
+  ],
+  // 9. Iconic Kyoto Shinto Torii gate with curved eaves & twin pillars (clean symmetric stamp!)
+  'stamp-torii': [
+    {
+      t: 'bezier',
+      start: [0.11, 0.22],
+      segs: [
+        ['C', 0.32, 0.28, 0.68, 0.28, 0.89, 0.22],
+        ['L', 0.86, 0.33],
+        ['C', 0.68, 0.36, 0.32, 0.36, 0.14, 0.33],
+      ],
+    },
+    { t: 'rect', x: 0.18, y: 0.42, w: 0.64, h: 0.068 },
+    { t: 'rect', x: 0.46, y: 0.34, w: 0.08, h: 0.09 },
+    { t: 'rect', x: 0.27, y: 0.34, w: 0.088, h: 0.56 },
+    { t: 'rect', x: 0.642, y: 0.34, w: 0.088, h: 0.56 },
+  ],
+  // 10. Cozy Nordic gabled cottage with offset chimney on right (strictly chiral!)
+  'stamp-house': [
+    {
+      t: 'poly',
+      pts: [
+        [0.5, 0.16],
+        [0.64, 0.3],
+        [0.64, 0.2],
+        [0.74, 0.2],
+        [0.74, 0.4],
+        [0.88, 0.54],
+        [0.79, 0.54],
+        [0.79, 0.89],
+        [0.21, 0.89],
+        [0.21, 0.54],
+        [0.12, 0.54],
+      ],
+    },
+  ],
+  // 11. Sculpted Parisian tulip café cup with sweeping steam wisp & curved handle (strictly chiral!)
+  'stamp-cup': [
+    {
+      t: 'bezier',
+      start: [0.16, 0.4],
+      segs: [
+        ['L', 0.68, 0.4],
+        ['C', 0.68, 0.64, 0.59, 0.78, 0.52, 0.8],
+        ['L', 0.32, 0.8],
+        ['C', 0.25, 0.78, 0.16, 0.64, 0.16, 0.4],
+      ],
+    },
+    { t: 'ring', cx: 0.71, cy: 0.55, rOut: 0.125, rIn: 0.065 },
+    {
+      t: 'bezier',
+      start: [0.12, 0.81],
+      segs: [
+        ['L', 0.72, 0.81],
+        ['C', 0.69, 0.89, 0.58, 0.9, 0.42, 0.9],
+        ['C', 0.26, 0.9, 0.15, 0.89, 0.12, 0.81],
+      ],
+    },
+    {
+      t: 'bezier',
+      start: [0.38, 0.34],
+      segs: [
+        ['C', 0.33, 0.26, 0.45, 0.2, 0.4, 0.11],
+        ['C', 0.48, 0.17, 0.47, 0.26, 0.43, 0.34],
+      ],
+    },
+  ],
+  // 12. Wind-billowed twin-sail harbor sailboat silhouette (strictly chiral!)
+  'stamp-sailboat': [
+    {
+      t: 'bezier',
+      start: [0.5, 0.12],
+      segs: [
+        ['C', 0.53, 0.3, 0.53, 0.48, 0.51, 0.63],
+        ['C', 0.39, 0.61, 0.27, 0.61, 0.16, 0.64],
+        ['C', 0.22, 0.43, 0.35, 0.23, 0.5, 0.12],
+      ],
+    },
+    {
+      t: 'bezier',
+      start: [0.56, 0.23],
+      segs: [
+        ['C', 0.72, 0.36, 0.8, 0.5, 0.83, 0.63],
+        ['C', 0.73, 0.61, 0.63, 0.61, 0.56, 0.63],
+        ['C', 0.6, 0.49, 0.6, 0.35, 0.56, 0.23],
+      ],
+    },
+    {
+      t: 'bezier',
+      start: [0.13, 0.68],
+      segs: [
+        ['C', 0.38, 0.72, 0.64, 0.72, 0.87, 0.67],
+        ['C', 0.82, 0.79, 0.74, 0.85, 0.65, 0.85],
+        ['L', 0.26, 0.85],
+        ['C', 0.18, 0.82, 0.15, 0.76, 0.13, 0.68],
+      ],
+    },
+  ],
+};
+
+const ART_STAMP_SVG: Record<ArtStampId, string> = {
+  'stamp-pine': compilePrimsToSvg(ART_STAMP_PRIMS['stamp-pine']),
+  'stamp-cloud': compilePrimsToSvg(ART_STAMP_PRIMS['stamp-cloud']),
+  'stamp-wave': compilePrimsToSvg(ART_STAMP_PRIMS['stamp-wave']),
+  'stamp-leaf': compilePrimsToSvg(ART_STAMP_PRIMS['stamp-leaf']),
+  'stamp-cat': compilePrimsToSvg(ART_STAMP_PRIMS['stamp-cat']),
+  'stamp-bird': compilePrimsToSvg(ART_STAMP_PRIMS['stamp-bird']),
+  'stamp-fish': compilePrimsToSvg(ART_STAMP_PRIMS['stamp-fish']),
+  'stamp-fox': compilePrimsToSvg(ART_STAMP_PRIMS['stamp-fox']),
+  'stamp-torii': compilePrimsToSvg(ART_STAMP_PRIMS['stamp-torii']),
+  'stamp-house': compilePrimsToSvg(ART_STAMP_PRIMS['stamp-house']),
+  'stamp-cup': compilePrimsToSvg(ART_STAMP_PRIMS['stamp-cup']),
+  'stamp-sailboat': compilePrimsToSvg(ART_STAMP_PRIMS['stamp-sailboat']),
+};
+
+function isArtStampShape(shape: CutoutShapeId): shape is ArtStampId {
+  return shape in ART_STAMP_PRIMS;
+}
+
 function pointInPoly(u: number, v: number, poly: readonly (readonly [number, number])[]): boolean {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -194,6 +542,9 @@ function pointInPoly(u: number, v: number, poly: readonly (readonly [number, num
  * Exact non-self-overlapping SVG paths inside viewBox 0..240 (100% safe for evenodd inverted window mats!).
  */
 export function getCutoutSvgPath(shape: CutoutShapeId): string {
+  if (isArtStampShape(shape)) {
+    return ART_STAMP_SVG[shape];
+  }
   switch (shape) {
     case 'half-disc':
       return 'M 19.2 14.4 A 105.6 105.6 0 0 1 19.2 225.6 Z';
@@ -247,6 +598,9 @@ export function getCutoutSvgPath(shape: CutoutShapeId): string {
 }
 
 export function sampleCutoutUnit(shape: CutoutShapeId, u: number, v: number): boolean {
+  if (isArtStampShape(shape)) {
+    return samplePrimsUnit(ART_STAMP_PRIMS[shape], u, v);
+  }
   switch (shape) {
     case 'half-disc':
       return u >= 0.08 && Math.hypot(u - 0.08, v - 0.5) <= 0.44;

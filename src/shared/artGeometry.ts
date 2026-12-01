@@ -5,8 +5,13 @@
  *  - Mathematical unit-square pixel sampling (exact win check, hit-testing, hints, Node unit tests)
  */
 
+export type BezierSeg =
+  | readonly ['L', number, number]
+  | readonly ['C', number, number, number, number, number, number];
+
 export type ArtPrim =
   | { t: 'poly'; pts: readonly (readonly [number, number])[] }
+  | { t: 'bezier'; start: readonly [number, number]; segs: readonly BezierSeg[] }
   | { t: 'rect'; x: number; y: number; w: number; h: number }
   | { t: 'circle'; cx: number; cy: number; r: number }
   | { t: 'ellipse'; cx: number; cy: number; rx: number; ry: number }
@@ -141,6 +146,87 @@ export function polygonSignedArea(pts: readonly (readonly [number, number])[]): 
   return area2 * 0.5;
 }
 
+type BezierPrim = Extract<ArtPrim, { t: 'bezier' }>;
+const bezierFlatCache = new WeakMap<BezierPrim, readonly (readonly [number, number])[]>();
+
+export function flattenBezierPrim(p: BezierPrim, stepsPerCurve = 14): readonly (readonly [number, number])[] {
+  const cached = bezierFlatCache.get(p);
+  if (cached) return cached;
+  const pts: Array<[number, number]> = [[p.start[0], p.start[1]]];
+  let cx = p.start[0];
+  let cy = p.start[1];
+  for (const seg of p.segs) {
+    if (seg[0] === 'L') {
+      cx = seg[1];
+      cy = seg[2];
+      pts.push([cx, cy]);
+    } else {
+      const [, c1x, c1y, c2x, c2y, x, y] = seg;
+      for (let i = 1; i <= stepsPerCurve; i++) {
+        const t = i / stepsPerCurve;
+        const mt = 1 - t;
+        const mt2 = mt * mt;
+        const t2 = t * t;
+        const px = mt2 * mt * cx + 3 * mt2 * t * c1x + 3 * mt * t2 * c2x + t2 * t * x;
+        const py = mt2 * mt * cy + 3 * mt2 * t * c1y + 3 * mt * t2 * c2y + t2 * t * y;
+        pts.push([px, py]);
+      }
+      cx = x;
+      cy = y;
+    }
+  }
+  bezierFlatCache.set(p, pts);
+  return pts;
+}
+
+function compileBezierPathCW(p: BezierPrim): string {
+  const flat = flattenBezierPrim(p);
+  const needsReverse = polygonSignedArea(flat) < 0;
+  if (!needsReverse) {
+    const body = p.segs
+      .map((seg) =>
+        seg[0] === 'L'
+          ? `L ${f(seg[1])} ${f(seg[2])}`
+          : `C ${f(seg[1])} ${f(seg[2])} ${f(seg[3])} ${f(seg[4])} ${f(seg[5])} ${f(seg[6])}`
+      )
+      .join(' ');
+    return `M ${f(p.start[0])} ${f(p.start[1])} ${body} Z`;
+  }
+  // Exact topological reversal of closed cubic Bezier loop -> guaranteed CW (+1) winding!
+  const starts: Array<[number, number]> = [];
+  let px = p.start[0];
+  let py = p.start[1];
+  for (const seg of p.segs) {
+    starts.push([px, py]);
+    if (seg[0] === 'L') {
+      px = seg[1];
+      py = seg[2];
+    } else {
+      px = seg[5];
+      py = seg[6];
+    }
+  }
+  const cmds: string[] = [];
+  // If final endpoint != start, close implicitly with a line first when reversing
+  let curX = px;
+  let curY = py;
+  if (Math.hypot(curX - p.start[0], curY - p.start[1]) > 1e-5) {
+    cmds.push(`L ${f(curX)} ${f(curY)}`);
+    curX = p.start[0];
+    curY = p.start[1];
+  }
+  for (let i = p.segs.length - 1; i >= 0; i--) {
+    const seg = p.segs[i]!;
+    const [sx, sy] = starts[i]!;
+    if (seg[0] === 'L') {
+      cmds.push(`L ${f(sx)} ${f(sy)}`);
+    } else {
+      cmds.push(`C ${f(seg[3])} ${f(seg[4])} ${f(seg[1])} ${f(seg[2])} ${f(sx)} ${f(sy)}`);
+    }
+  }
+  return `M ${f(curX)} ${f(curY)} ${cmds.join(' ')} Z`;
+}
+
 export function compilePrimToSvg(p: ArtPrim): string {
   switch (p.t) {
     case 'poly': {
@@ -149,6 +235,8 @@ export function compilePrimToSvg(p: ArtPrim): string {
         pts.map(([u, v], idx) => `${idx === 0 ? 'M' : 'L'} ${f(u)} ${f(v)}`).join(' ') + ' Z'
       );
     }
+    case 'bezier':
+      return compileBezierPathCW(p);
     case 'rect':
       return `M ${f(p.x)} ${f(p.y)} H ${f(p.x + p.w)} V ${f(p.y + p.h)} H ${f(p.x)} Z`;
     case 'circle':
@@ -188,6 +276,8 @@ export function samplePrimUnit(p: ArtPrim, u: number, v: number): boolean {
   switch (p.t) {
     case 'poly':
       return pointInPoly(u, v, p.pts);
+    case 'bezier':
+      return pointInPoly(u, v, flattenBezierPrim(p));
     case 'rect':
       return u >= p.x && u <= p.x + p.w && v >= p.y && v <= p.y + p.h;
     case 'circle':

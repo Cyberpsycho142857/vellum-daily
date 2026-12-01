@@ -6,7 +6,8 @@ export type StageTier = 0 | 1 | 2 | 3 | 4 | 5;
 export type PlayMode = 'daily' | 'studio' | 'community';
 
 /**
- * 24 museum-grade Bauhaus & Matisse cut-paper stencil forms (13 architectural + 11 strictly chiral).
+ * 36 museum-grade cut-paper stencil forms (24 Bauhaus/Matisse geometric + 12 figurative Art Stamps).
+ * Append-only order preserves 100% backward compatibility for ?box= share codes.
  */
 export type CutoutShapeId =
   | 'half-disc'
@@ -34,7 +35,20 @@ export type CutoutShapeId =
   | 'arch-bridge'
   | 'twin-peaks'
   | 'sail-wing'
-  | 'chalice-stem';
+  | 'chalice-stem'
+  // 12 expressive figurative Art Stamps for the Community Atelier Composer (indices 24..35):
+  | 'stamp-pine'
+  | 'stamp-cloud'
+  | 'stamp-wave'
+  | 'stamp-leaf'
+  | 'stamp-cat'
+  | 'stamp-bird'
+  | 'stamp-fish'
+  | 'stamp-fox'
+  | 'stamp-torii'
+  | 'stamp-house'
+  | 'stamp-cup'
+  | 'stamp-sailboat';
 
 export type PigmentBit = 0 | 1 | 2 | 4;
 export type CompositeSwatchCode = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;

@@ -215,6 +215,7 @@ export const VellumApp: React.FC = () => {
   const [highlightedSheetId, setHighlightedSheetId] = useState<string | null>(null);
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const [matchDeltaPulse, setMatchDeltaPulse] = useState<{ key: number; delta: number } | null>(null);
+  const [freshVictoryKey, setFreshVictoryKey] = useState<number | null>(null);
 
   // 1:1 Pointer-Event Direct-Manipulation Card Drag State (Apple Design §2!)
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
@@ -370,6 +371,7 @@ export const VellumApp: React.FC = () => {
       setHoveredSheetId(null);
       setReplayVisibleCount(null);
       setMatchDeltaPulse(null);
+      setFreshVictoryKey(null);
       setPointerDrag(null);
       setResetNonce((n) => n + 1);
 
@@ -423,6 +425,7 @@ export const VellumApp: React.FC = () => {
       setHoveredSheetId(null);
       setReplayVisibleCount(null);
       setMatchDeltaPulse(null);
+      setFreshVictoryKey(null);
       setPointerDrag(null);
       setResetNonce((n) => n + 1);
     },
@@ -440,6 +443,7 @@ export const VellumApp: React.FC = () => {
       setSwapColorSourceId(null);
       setHoveredSheetId(null);
       setPointerDrag(null);
+      setFreshVictoryKey(Date.now());
       playShadowboxComplete();
 
       const snapshot = finalSheets.map((s) => ({ ...s }));
@@ -936,6 +940,7 @@ export const VellumApp: React.FC = () => {
       setHighlightedSheetId(null);
       setSwapColorSourceId(null);
       setMatchDeltaPulse(null);
+      setFreshVictoryKey(null);
       setPointerDrag(null);
       setResetNonce((n) => n + 1);
       setStatusToast(res.message);
@@ -1540,6 +1545,16 @@ export const VellumApp: React.FC = () => {
                   animatedSprings
                   levelKey={`${currentLevel.id}:${resetNonce}`}
                   solved={solved}
+                  victoryStamp={
+                    solved && replayVisibleCount === null
+                      ? {
+                          key: freshVictoryKey ?? 0,
+                          code: currentLevel.catalogCode,
+                          isPar: movesUsed <= currentLevel.parMoves,
+                          fresh: freshVictoryKey !== null,
+                        }
+                      : null
+                  }
                   interactive
                   onClickSheet={handleRotateSheet}
                   onHoverSheet={setHoveredSheetId}

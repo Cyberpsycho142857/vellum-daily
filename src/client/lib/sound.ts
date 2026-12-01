@@ -206,4 +206,36 @@ export function playShadowboxComplete(): void {
     osc.start(t);
     osc.stop(t + 0.72);
   });
+
+  // Synchronized wooden museum ink-stamp thud (~170ms after frame lock, landing with the vermilion seal!)
+  const stampAt = now + 0.17;
+  const stampOsc = ctx.createOscillator();
+  const stampGain = ctx.createGain();
+  stampOsc.type = 'triangle';
+  stampOsc.frequency.setValueAtTime(215, stampAt);
+  stampOsc.frequency.exponentialRampToValueAtTime(68, stampAt + 0.058);
+  stampGain.gain.setValueAtTime(0.001, stampAt);
+  stampGain.gain.linearRampToValueAtTime(0.095, stampAt + 0.006);
+  stampGain.gain.exponentialRampToValueAtTime(0.0008, stampAt + 0.075);
+  stampOsc.connect(stampGain);
+  stampGain.connect(ctx.destination);
+  stampOsc.start(stampAt);
+  stampOsc.stop(stampAt + 0.082);
+
+  // Subtle crisp ink-pad kiss texture accompanying the wood stamp impact
+  const kiss = ctx.createBufferSource();
+  kiss.buffer = getSlideNoiseBuffer(ctx, 0.05);
+  const kissFilter = ctx.createBiquadFilter();
+  kissFilter.type = 'bandpass';
+  kissFilter.frequency.setValueAtTime(1450, stampAt);
+  kissFilter.Q.setValueAtTime(1.6, stampAt);
+  const kissGain = ctx.createGain();
+  kissGain.gain.setValueAtTime(0.001, stampAt);
+  kissGain.gain.linearRampToValueAtTime(0.036, stampAt + 0.008);
+  kissGain.gain.exponentialRampToValueAtTime(0.0008, stampAt + 0.048);
+  kiss.connect(kissFilter);
+  kissFilter.connect(kissGain);
+  kissGain.connect(ctx.destination);
+  kiss.start(stampAt);
+  kiss.stop(stampAt + 0.055);
 }

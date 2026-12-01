@@ -199,6 +199,112 @@
   animation: deltaFloat 1050ms var(--ease-out-expo) forwards;
 }
 
+/* Museum Victory Climax: Diagonal Gallery Light Sweep + Vermilion Collector Seal + Cut-Paper Motes */
+@keyframes gallerySheenSweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(-125%, 0, 0);
+  }
+  18% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(135%, 0, 0);
+  }
+}
+
+.victory-sheen-sweep {
+  background: linear-gradient(
+    112deg,
+    rgba(255, 253, 248, 0) 20%,
+    rgba(255, 253, 248, 0.72) 47%,
+    rgba(244, 193, 48, 0.24) 55%,
+    rgba(255, 253, 248, 0) 76%
+  );
+  will-change: transform, opacity;
+  animation: gallerySheenSweep 680ms var(--ease-out-expo) both;
+}
+
+@keyframes vermilionSealStamp {
+  0% {
+    opacity: 0;
+    transform: translate3d(4px, -10px, 0) scale(2.15) rotate(-22deg);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(0.92) rotate(-9deg);
+  }
+  78% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.03) rotate(-11.5deg);
+  }
+  100% {
+    opacity: 0.94;
+    transform: translate3d(0, 0, 0) scale(1) rotate(-11deg);
+  }
+}
+
+.victory-seal-stamp {
+  will-change: transform, opacity;
+  animation: vermilionSealStamp 420ms var(--ease-out-expo) 140ms both;
+}
+
+.victory-seal-resting {
+  opacity: 0.92;
+  transform: rotate(-11deg);
+}
+
+@keyframes paperMoteDrift {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) rotate(0deg) scale(0.5);
+  }
+  18% {
+    opacity: 0.92;
+    transform: translate3d(calc(var(--mote-dx, 8px) * 0.28), 8px, 0)
+      rotate(calc(var(--mote-rot, 60deg) * 0.35)) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--mote-dx, 14px), var(--mote-dy, 68px), 0)
+      rotate(var(--mote-rot, 110deg)) scale(0.8);
+  }
+}
+
+.victory-mote {
+  will-change: transform, opacity;
+  animation: paperMoteDrift var(--mote-dur, 920ms) var(--ease-out-expo) var(--mote-delay, 60ms)
+    both;
+}
+
+@keyframes frameVictoryGlow {
+  0% {
+    box-shadow:
+      0 2px 4px rgba(34, 24, 12, 0.1),
+      0 14px 32px rgba(34, 24, 12, 0.14),
+      0 0 0 0 rgba(20, 128, 82, 0.42),
+      inset 0 1px 0 rgba(255, 252, 245, 0.65);
+  }
+  50% {
+    box-shadow:
+      0 2px 4px rgba(34, 24, 12, 0.1),
+      0 16px 36px rgba(20, 128, 82, 0.2),
+      0 0 0 8px rgba(20, 128, 82, 0),
+      inset 0 1px 0 rgba(255, 252, 245, 0.8);
+  }
+  100% {
+    box-shadow:
+      0 2px 4px rgba(34, 24, 12, 0.1),
+      0 14px 32px rgba(34, 24, 12, 0.14),
+      inset 0 1px 0 rgba(255, 252, 245, 0.65);
+  }
+}
+
+.shadowbox-frame-victory {
+  animation: frameVictoryGlow 720ms var(--ease-out-expo) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sheet-thumb-spring,
   .sheet-card-spring,
@@ -206,5 +312,20 @@
   .craft-btn-ink,
   .icon-press {
     transition-duration: 0.01ms !important;
+  }
+
+  .victory-sheen-sweep,
+  .victory-mote {
+    display: none !important;
+  }
+
+  .victory-seal-stamp {
+    animation: none !important;
+    opacity: 0.92;
+    transform: rotate(-11deg);
+  }
+
+  .shadowbox-frame-victory {
+    animation: none !important;
   }
 }

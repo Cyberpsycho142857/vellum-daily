@@ -13,7 +13,9 @@ import {
   X,
 } from '@phosphor-icons/react';
 import {
-  ALL_SHAPES,
+  ART_STAMP_SHAPES,
+  GEOMETRIC_SHAPES,
+  getCutoutSvgPath,
   getMaterialLabel,
   getPigmentHex,
   SHAPE_LABELS,
@@ -35,6 +37,19 @@ type ComposerModalProps = {
   onClose: () => void;
 };
 
+type ShapeTab = 'stamps' | 'geometric';
+
+const ART_STAMP_SET = new Set<CutoutShapeId>(ART_STAMP_SHAPES);
+
+const BACKDROP_SHAPES: readonly CutoutShapeId[] = [
+  'offset-orb',
+  'half-disc',
+  'horizon-slab',
+  'quarter-fan',
+  'bauhaus-arch',
+  'crescent-cut',
+];
+
 const MATERIAL_PRESETS: Array<{ pigment: PigmentBit; material: PaperMaterial }> = [
   { pigment: 1, material: 'vellum' },
   { pigment: 2, material: 'vellum' },
@@ -47,30 +62,42 @@ const MATERIAL_PRESETS: Array<{ pigment: PigmentBit; material: PaperMaterial }> 
 
 const INITIAL_DRAFT: PaperSheet[] = [
   { id: 'draft-1', shape: 'offset-orb', pigment: 1, material: 'vellum', rotation: 0, flipped: false, inverted: false },
-  { id: 'draft-2', shape: 'horizon-slab', pigment: 2, material: 'vellum', rotation: 0, flipped: false, inverted: false },
-  { id: 'draft-3', shape: 'sail-wing', pigment: 4, material: 'card', rotation: 0, flipped: false, inverted: false },
-  { id: 'draft-4', shape: 'crescent-cut', pigment: 0, material: 'cutout', rotation: 0, flipped: false, inverted: false },
+  { id: 'draft-2', shape: 'stamp-pine', pigment: 2, material: 'vellum', rotation: 0, flipped: false, inverted: false },
+  { id: 'draft-3', shape: 'stamp-cat', pigment: 4, material: 'card', rotation: 0, flipped: false, inverted: false },
+  { id: 'draft-4', shape: 'stamp-cloud', pigment: 0, material: 'cutout', rotation: 0, flipped: false, inverted: false },
 ];
 
 const SAMPLE_TITLES = [
-  'Sailboat at Dusk',
-  'Moon Over Kyoto',
-  'The Blue Viaduct',
-  'Icarus in Amber',
-  'Still Life in Cobalt',
-  'Bauhaus Nocturne',
+  'Moonlit Cat & Pines',
+  'Sunset Torii & Wave',
+  'Harbor Sailboat',
+  'Fox in the Pines',
+  'Koi & Drifting Cloud',
+  'Morning Café Study',
+  'Songbird at Dawn',
+  'Nordic Hillside Cabin',
 ];
 
 export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, onClose }) => {
-  const [title, setTitle] = useState('Sailboat at Dusk');
+  const [title, setTitle] = useState('Moonlit Cat & Pines');
   const [sheets, setSheets] = useState<PaperSheet[]>(() => INITIAL_DRAFT.map((s) => ({ ...s })));
-  const [selectedIdx, setSelectedIdx] = useState(0);
+  const [selectedIdx, setSelectedIdx] = useState(2);
+  const [shapeTab, setShapeTab] = useState<ShapeTab>('stamps');
   const [publishing, setPublishing] = useState(false);
 
   const validation = useMemo(() => validateCustomShadowbox(sheets), [sheets]);
   const activeSheet = sheets[selectedIdx] ?? sheets[0]!;
+  const activeIsStamp = ART_STAMP_SET.has(activeSheet.shape);
 
   if (!open) return null;
+
+  const selectLayer = (idx: number) => {
+    setSelectedIdx(idx);
+    const chosen = sheets[idx];
+    if (chosen) {
+      setShapeTab(ART_STAMP_SET.has(chosen.shape) ? 'stamps' : 'geometric');
+    }
+  };
 
   const updateActive = (patch: Partial<PaperSheet>) => {
     playSheetTurn(600);
@@ -93,7 +120,10 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
     if (sheets.length >= 5) return;
     playDepthReorder();
     const used = new Set(sheets.map((s) => s.shape));
-    const nextShape = ALL_SHAPES.find((sh) => !used.has(sh)) ?? 'offset-orb';
+    const nextShape =
+      ART_STAMP_SHAPES.find((sh) => !used.has(sh)) ??
+      GEOMETRIC_SHAPES.find((sh) => !used.has(sh)) ??
+      'stamp-bird';
     const nextId = `draft-${Date.now()}`;
     setSheets((prev) => [
       ...prev,
@@ -108,6 +138,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
       },
     ]);
     setSelectedIdx(sheets.length);
+    setShapeTab(ART_STAMP_SET.has(nextShape) ? 'stamps' : 'geometric');
   };
 
   const removeSheet = (idx: number) => {
@@ -120,42 +151,44 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
   const handleSurprise = () => {
     playDepthReorder();
     let validDraft: PaperSheet[] | null = null;
-    for (let attempt = 0; attempt < 20; attempt++) {
-      const pool = [...ALL_SHAPES].sort(() => Math.random() - 0.5);
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const stamps = [...ART_STAMP_SHAPES].sort(() => Math.random() - 0.5);
+      const backdrops = [...BACKDROP_SHAPES].sort(() => Math.random() - 0.5);
+      const useWindow = Math.random() < 0.25;
       const candidate: PaperSheet[] = [
         {
           id: 'draft-1',
-          shape: pool[0]!,
+          shape: backdrops[0]!,
           pigment: 1,
           material: 'vellum',
-          rotation: Math.floor(Math.random() * 4) as RotationSteps,
+          rotation: (Math.random() < 0.5 ? 0 : 1) as RotationSteps,
           flipped: false,
           inverted: false,
         },
         {
           id: 'draft-2',
-          shape: pool[1]!,
+          shape: useWindow ? 'bauhaus-arch' : stamps[0]!,
           pigment: 2,
           material: 'vellum',
-          rotation: Math.floor(Math.random() * 4) as RotationSteps,
-          flipped: Math.random() < 0.4,
-          inverted: Math.random() < 0.45,
+          rotation: 0,
+          flipped: !useWindow && Math.random() < 0.35,
+          inverted: useWindow,
         },
         {
           id: 'draft-3',
-          shape: pool[2]!,
+          shape: stamps[1]!,
           pigment: 4,
-          material: 'vellum',
-          rotation: Math.floor(Math.random() * 4) as RotationSteps,
-          flipped: false,
+          material: Math.random() < 0.65 ? 'card' : 'vellum',
+          rotation: 0,
+          flipped: Math.random() < 0.45,
           inverted: false,
         },
         {
           id: 'draft-4',
-          shape: pool[3]!,
+          shape: Math.random() < 0.65 ? stamps[2]! : 'crescent-cut',
           pigment: 0,
           material: 'cutout',
-          rotation: Math.floor(Math.random() * 4) as RotationSteps,
+          rotation: (Math.random() < 0.65 ? 0 : 3) as RotationSteps,
           flipped: false,
           inverted: false,
         },
@@ -165,8 +198,10 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
         break;
       }
     }
-    setSheets(validDraft ?? INITIAL_DRAFT.map((s) => ({ ...s })));
-    setSelectedIdx(0);
+    const chosen = validDraft ?? INITIAL_DRAFT.map((s) => ({ ...s }));
+    setSheets(chosen);
+    setSelectedIdx(2);
+    setShapeTab(ART_STAMP_SET.has(chosen[2]!.shape) ? 'stamps' : 'geometric');
     setTitle(SAMPLE_TITLES[Math.floor(Math.random() * SAMPLE_TITLES.length)]!);
   };
 
@@ -291,7 +326,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
                   return (
                     <div
                       key={s.id}
-                      onClick={() => setSelectedIdx(idx)}
+                      onClick={() => selectLayer(idx)}
                       className={`flex cursor-pointer items-center justify-between rounded-lg border px-2.5 py-1.5 text-xs transition-colors ${
                         sel
                           ? 'border-[#1e1b18] bg-[#1e1b18] text-[#f6f1e6]'
@@ -432,23 +467,109 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
                 })}
               </div>
 
-              {/* Shape Picker Grid (24 Swiss/Matisse/Modernist Shapes) */}
-              <div className="mt-2 grid max-h-36 grid-cols-3 gap-1 overflow-y-auto pr-0.5">
-                {ALL_SHAPES.map((shape: CutoutShapeId) => (
-                  <button
-                    key={shape}
-                    type="button"
-                    onClick={() => updateActive({ shape })}
-                    className={`truncate rounded-md border px-1.5 py-1 text-left text-[10px] font-semibold ${
-                      activeSheet.shape === shape
-                        ? 'border-[#1e1b18] bg-[#1e1b18] text-[#f6f1e6]'
-                        : 'border-[#3a2e1e]/12 bg-[#faf6ee] text-[#3a342c] hover:border-[#1e1b18]/40'
-                    }`}
-                  >
-                    {SHAPE_LABELS[shape]}
-                  </button>
-                ))}
+              {/* Illustrated Art Stamps vs Geometric Stencils Tabs */}
+              <div className="mt-2.5 flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setShapeTab('stamps')}
+                  className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10.5px] font-bold transition-colors ${
+                    shapeTab === 'stamps'
+                      ? 'bg-[#1e1b18] text-[#f6f1e6]'
+                      : 'border border-[#3a2e1e]/15 bg-[#faf6ee] text-[#4d463c] hover:border-[#1e1b18]/40'
+                  }`}
+                >
+                  <span>Art Stamps (12)</span>
+                  {activeIsStamp && shapeTab !== 'stamps' && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#e04231]" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShapeTab('geometric')}
+                  className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[10.5px] font-bold transition-colors ${
+                    shapeTab === 'geometric'
+                      ? 'bg-[#1e1b18] text-[#f6f1e6]'
+                      : 'border border-[#3a2e1e]/15 bg-[#faf6ee] text-[#4d463c] hover:border-[#1e1b18]/40'
+                  }`}
+                >
+                  <span>Geometric (24)</span>
+                  {!activeIsStamp && shapeTab !== 'geometric' && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#e04231]" />
+                  )}
+                </button>
               </div>
+
+              {shapeTab === 'stamps' ? (
+                /* Visual Illustrated Art Stamp Gallery with Miniature Crisp SVG Silhouettes */
+                <div className="mt-2 grid max-h-44 grid-cols-3 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-4">
+                  {ART_STAMP_SHAPES.map((shape: CutoutShapeId) => {
+                    const selected = activeSheet.shape === shape;
+                    const fillHex =
+                      activeSheet.material === 'cutout'
+                        ? selected
+                          ? '#f6f1e6'
+                          : '#3a342c'
+                        : getPigmentHex(activeSheet.pigment, activeSheet.material);
+                    return (
+                      <button
+                        key={shape}
+                        type="button"
+                        onClick={() => updateActive({ shape })}
+                        className={`flex flex-col items-center justify-center gap-0.5 rounded-lg border px-1.5 py-1.5 text-center transition-colors ${
+                          selected
+                            ? 'border-[#1e1b18] bg-[#1e1b18] text-[#f6f1e6]'
+                            : 'border-[#3a2e1e]/15 bg-[#faf6ee] text-[#3a342c] hover:border-[#1e1b18]/45'
+                        }`}
+                      >
+                        <svg
+                          viewBox="0 0 240 240"
+                          className="h-7 w-7 shrink-0"
+                          aria-hidden="true"
+                        >
+                          <path d={getCutoutSvgPath(shape)} fill={fillHex} fillRule="nonzero" />
+                        </svg>
+                        <span className="w-full truncate text-[9.5px] leading-tight font-semibold">
+                          {SHAPE_LABELS[shape]}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                /* 24 Architectural & Chiral Geometric Stencils with Miniature SVG Preview Icons */
+                <div className="mt-2 grid max-h-44 grid-cols-2 gap-1 overflow-y-auto pr-0.5 sm:grid-cols-3">
+                  {GEOMETRIC_SHAPES.map((shape: CutoutShapeId) => {
+                    const selected = activeSheet.shape === shape;
+                    const fillHex =
+                      activeSheet.material === 'cutout'
+                        ? selected
+                          ? '#f6f1e6'
+                          : '#3a342c'
+                        : getPigmentHex(activeSheet.pigment, activeSheet.material);
+                    return (
+                      <button
+                        key={shape}
+                        type="button"
+                        onClick={() => updateActive({ shape })}
+                        className={`flex items-center gap-1.5 rounded-md border px-1.5 py-1 text-left text-[10px] font-semibold transition-colors ${
+                          selected
+                            ? 'border-[#1e1b18] bg-[#1e1b18] text-[#f6f1e6]'
+                            : 'border-[#3a2e1e]/12 bg-[#faf6ee] text-[#3a342c] hover:border-[#1e1b18]/40'
+                        }`}
+                      >
+                        <svg
+                          viewBox="0 0 240 240"
+                          className="h-4 w-4 shrink-0"
+                          aria-hidden="true"
+                        >
+                          <path d={getCutoutSvgPath(shape)} fill={fillHex} fillRule="nonzero" />
+                        </svg>
+                        <span className="truncate">{SHAPE_LABELS[shape]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <button

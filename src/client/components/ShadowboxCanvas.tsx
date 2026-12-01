@@ -10,6 +10,13 @@ import {
 } from '../../shared/vellumEngine.ts';
 import type { PaperSheet } from '../../shared/types.ts';
 
+export type VictoryStampInfo = {
+  key: number;
+  code: string;
+  isPar: boolean;
+  fresh: boolean;
+};
+
 type ShadowboxCanvasProps = {
   sheets: readonly PaperSheet[];
   compareSheets?: readonly PaperSheet[] | null;
@@ -25,11 +32,23 @@ type ShadowboxCanvasProps = {
   /** Use 'thumb' for tiny gallery catalog cards (11x faster modal open, zero hitch!) */
   resolution?: 'full' | 'thumb';
   solved?: boolean;
+  /** Museum collector vermilion seal + sunlit sheen climax on solved Studio Box */
+  victoryStamp?: VictoryStampInfo | null;
   interactive?: boolean;
   onClickSheet?: (sheetId: string) => void;
   onHoverSheet?: (sheetId: string | null) => void;
   ariaLabel: string;
 };
+
+const VICTORY_MOTES = [
+  { left: '14%', top: '12%', color: '#F4C130', size: 7, shape: 'square', dx: '-10px', dy: '62px', rot: '-85deg', delay: '30ms', dur: '880ms' },
+  { left: '29%', top: '8%', color: '#E04231', size: 6, shape: 'circle', dx: '8px', dy: '74px', rot: '45deg', delay: '80ms', dur: '940ms' },
+  { left: '48%', top: '6%', color: '#1D55CA', size: 7, shape: 'diamond', dx: '-6px', dy: '68px', rot: '115deg', delay: '50ms', dur: '900ms' },
+  { left: '66%', top: '10%', color: '#148052', size: 6, shape: 'square', dx: '12px', dy: '70px', rot: '95deg', delay: '110ms', dur: '960ms' },
+  { left: '82%', top: '14%', color: '#F4C130', size: 6, shape: 'circle', dx: '-9px', dy: '58px', rot: '-65deg', delay: '70ms', dur: '860ms' },
+  { left: '38%', top: '16%', color: '#E04231', size: 5, shape: 'diamond', dx: '14px', dy: '64px', rot: '125deg', delay: '140ms', dur: '920ms' },
+  { left: '74%', top: '18%', color: '#1D55CA', size: 5, shape: 'square', dx: '-12px', dy: '66px', rot: '-110deg', delay: '120ms', dur: '950ms' },
+] as const;
 
 const SETTLED_DIM = 600; // Crisp ~2x Retina resolution on desktop 318px shadowboxes!
 const MOTION_DIM = 320; // Ultra-fast per-frame canvas size during mid-spring motion -> 120 FPS butter!
@@ -467,6 +486,7 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
   levelKey,
   resolution = 'full',
   solved = false,
+  victoryStamp = null,
   interactive = false,
   onClickSheet,
   onHoverSheet,
@@ -777,7 +797,7 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
     <div
       className={`shadowbox-frame aspect-square w-full ${
         solved ? 'ring-2 ring-[#148052]/65' : ''
-      }`}
+      } ${victoryStamp?.fresh ? 'shadowbox-frame-victory' : ''}`}
     >
       <div ref={cavityRef} className="shadowbox-cavity aspect-square w-full">
         {view3D ? (
@@ -959,6 +979,65 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
             }`}
             aria-label={ariaLabel}
           />
+        )}
+
+        {/* Museum Victory Climax: Diagonal Gallery Glaze + Cut-Paper Motes + Vermilion Collector Seal */}
+        {victoryStamp && !view3D && (
+          <div
+            key={`vfx-${victoryStamp.key}`}
+            className="pointer-events-none absolute inset-0 z-20 overflow-hidden select-none"
+            aria-hidden="true"
+          >
+            {victoryStamp.fresh && (
+              <>
+                <div className="victory-sheen-sweep absolute -inset-y-6 -inset-x-10" />
+                {VICTORY_MOTES.map((m, idx) => (
+                  <span
+                    key={idx}
+                    className="victory-mote absolute"
+                    style={
+                      {
+                        left: m.left,
+                        top: m.top,
+                        width: `${m.size}px`,
+                        height: `${m.size}px`,
+                        backgroundColor: m.color,
+                        borderRadius: m.shape === 'circle' ? '9999px' : '1px',
+                        clipPath:
+                          m.shape === 'diamond'
+                            ? 'polygon(50% 0%, 100% 50%, 50% 100%, 0% 50%)'
+                            : undefined,
+                        '--mote-dx': m.dx,
+                        '--mote-dy': m.dy,
+                        '--mote-rot': m.rot,
+                        '--mote-delay': m.delay,
+                        '--mote-dur': m.dur,
+                      } as React.CSSProperties
+                    }
+                  />
+                ))}
+              </>
+            )}
+
+            {/* Hand-Stamped Vermilion Museum Collector Seal */}
+            <div
+              className={`absolute right-2 bottom-2 flex h-12 w-12 flex-col items-center justify-center rounded-full border-[1.75px] border-[#c83424] bg-[#f6f1e6]/90 text-[#c83424] shadow-[0_2px_10px_rgba(200,52,36,0.2)] sm:right-2.5 sm:bottom-2.5 sm:h-14 sm:w-14 ${
+                victoryStamp.fresh ? 'victory-seal-stamp' : 'victory-seal-resting'
+              }`}
+            >
+              <div className="flex h-[calc(100%-5px)] w-[calc(100%-5px)] flex-col items-center justify-center rounded-full border border-dashed border-[#c83424]/70 px-0.5 leading-none">
+                <span className="text-[6px] font-bold tracking-[0.18em] uppercase sm:text-[6.5px]">
+                  VELLUM
+                </span>
+                <span className="num-tabular mt-0.5 text-[9px] font-extrabold tracking-[0.04em] uppercase sm:text-[10.5px]">
+                  {victoryStamp.isPar ? '★ PAR' : 'EXACT'}
+                </span>
+                <span className="num-tabular mt-0.5 text-[6px] font-bold tracking-[0.1em] opacity-85 sm:text-[6.5px]">
+                  {victoryStamp.code}
+                </span>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </div>
