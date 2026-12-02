@@ -8,13 +8,13 @@ Inspired by **Charley Harper**, **Henri Matisse's Cut-Outs**, **Bauhaus color st
 
 ## Core Highlights
 
-- **30 Hand-Illustrated Paper-Cut Artworks**: A curated gallery spanning wildlife, architecture, still life, and travel — from *The Red Fox*, *Red Torii at Miyajima*, *Kyoto Moon-Gate Pagoda*, and *The Great Horned Owl* to *The Vintage Bicycle*, *Morning Espresso*, *Harbor Sailboat*, and *Botanical Monstera*.
+- **30 Hand-Illustrated Paper-Cut Artworks (Cubic Bézier + Vector Geometry)**: A curated gallery spanning wildlife, architecture, still life, and travel — from *Botanical Monstera*, *The Red Fox*, *Koi in the Lotus Pond*, *Morning Espresso*, *The Blue Whale*, *The Jazz Saxophone*, and *The Midnight Cat* to *Red Torii at Miyajima*, *Kyoto Moon-Gate Pagoda*, *The Great Horned Owl*, *Harbor Sailboat*, *Flamingo in Lagoon*, and *The Vintage Bicycle*.
 - **3-Material Optical Paper Physics**:
-  - **Translucent Colored Vellum** — real subtractive pigment blending (amber + cobalt = emerald, crimson + cobalt = plum, amber + crimson = vermilion, all three = deep charcoal).
+  - **Translucent Colored Vellum** — real subtractive pigment blending (amber + cobalt = emerald, crimson + cobalt = plum, amber + crimson = persimmon, all three = obsidian).
   - **Opaque Matte Gouache Cardstock** — blocks underlying light and casts physical depth-scaled drop shadows onto lower layers.
-  - **Die-Cut Cream Window Mats (`◩ Invert`)** — cuts negative-space apertures through a full-bleed matte paper frame, combined with strictly chiral **Mirror Flip (`⇄`)** and pigment-swap challenges.
-- **3D Exploded Layer Stack & Watch Stack**: Toggle **3D Stack** on any shadowbox to inspect floating isometric paper layers, Z-order shadows, and cutout apertures in real depth, or trigger **Watch Stack** to replay your solved piece layer by layer.
-- **15-Second Reddit Atelier Composer**: Compose your own 3–5 sheet shadowbox from 24 architectural & chiral cut-paper stencils with live craftability and par validation, publish straight into the subreddit's Redis-backed **Community Exhibition** (with solve-rate tracking, deduplicated upvotes, and shareable `?box=` codes), and drop a challenge comment directly into the Reddit thread.
+  - **Die-Cut Cream Window Mats (`◩ Invert`)** — cuts negative-space apertures through a full-bleed matte paper frame, combined with strictly chiral **Mirror Flip (`⇄`)** and **Pigment Swap** challenges.
+- **Tactile Victory Climax & 3D Exploded Layer Stack**: Reaching `100% EXACT` triggers a diagonal gallery light sweep, Pantone cut-paper motes, a synchronized wood-stamp audio cue, and a hand-stamped **Vermilion Collector Seal (`★ PAR` / `EXACT`)**. Toggle **3D Stack** on any shadowbox to inspect floating isometric paper layers in real depth, or trigger **Watch Stack** to replay your solved piece layer by layer.
+- **15-Second Illustrated Stamp Workshop**: Compose your own 3–5 sheet shadowbox from **36 cut-paper stencils** — **12 hand-scissored figurative Art Stamps** (*Seated Cat*, *Curled Fox*, *Songbird*, *Koi Fish*, *Sailboat*, *Great Wave*, *Torii Gate*, *Pine Tree*, *Monstera*, *Cabin*, *Café Cup*, *Drift Cloud*) with live-colored SVG previews plus **24 architectural & chiral geometric stencils** — with live craftability and par validation, Redis-backed **Community Exhibition** publishing, deduplicated upvotes, shareable `?box=` URLs, and Reddit thread challenge comments.
 
 ---
 
