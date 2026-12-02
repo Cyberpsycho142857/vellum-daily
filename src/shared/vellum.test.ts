@@ -9,6 +9,7 @@ import {
 import { DAILY_EXTRA_ARTWORKS, STUDIO_ARTWORKS } from './artworks.ts';
 import {
   buildCuratedCommunityPuzzles,
+  EPOCH_DAY_KEY,
   getDailyShadowboxes,
   getDayNumber,
   getStudioSeriesLevels,
@@ -363,5 +364,12 @@ void describe('VELLUM 36-shape chirality, 12 Art Stamps, 18 Studio Paintings & 2
       assert.equal(orb.flipped, false, 'Symmetric offset-orb should never be flipped');
       assert.equal(bar.flipped, false, 'Symmetric pillar-bar should never be flipped');
     }
+
+    // Archive epoch floor & symmetric Art Stamp chirality guard (Pine & Torii must NOT be chiral)
+    assert.equal(getDayNumber(EPOCH_DAY_KEY), 1);
+    assert.equal(isShapeStrictlyChiral('stamp-pine'), false);
+    assert.equal(isShapeStrictlyChiral('stamp-torii'), false);
+    assert.equal(isShapeStrictlyChiral('stamp-cat'), true);
+    assert.equal(isShapeStrictlyChiral('stamp-sailboat'), true);
   });
 });

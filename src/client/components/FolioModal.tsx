@@ -94,9 +94,15 @@ export const FolioModal: React.FC<FolioModalProps> = ({
         </div>
 
         <h2 className="font-editorial mt-1 pr-10 text-xl font-semibold text-[#1e1b18] sm:text-2xl">
-          {dailySolvedCount === dailyStages.length
-            ? 'All 6 Daily Shadowboxes Complete'
-            : `${dailySolvedCount} of ${dailyStages.length} Daily Boxes Crafted`}
+          {mode === 'studio'
+            ? studioSolvedCount === 18
+              ? 'All 18 Studio Masterworks Archived'
+              : `${studioSolvedCount} of 18 Studio Works Archived`
+            : mode === 'community'
+              ? 'Community Atelier & Daily Folio'
+              : dailySolvedCount === dailyStages.length
+                ? 'All 6 Daily Shadowboxes Complete'
+                : `${dailySolvedCount} of ${dailyStages.length} Daily Boxes Crafted`}
         </h2>
 
         <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-[#3a2e1e]/12 bg-[#efe9dc] p-3 text-center">

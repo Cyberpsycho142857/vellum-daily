@@ -21,6 +21,7 @@ import {
   type ShadowboxLevel,
 } from './types.ts';
 
+export const EPOCH_DAY_KEY = '2026-11-11';
 const EPOCH_UTC_MS = Date.UTC(2026, 10, 11); // Nov 11, 2026 = Daily #001
 
 export function getTodayUtcDayKey(nowMs: number = Date.now()): string {

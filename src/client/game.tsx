@@ -36,6 +36,7 @@ import type {
 } from '../shared/api.ts';
 import {
   buildCuratedCommunityPuzzles,
+  EPOCH_DAY_KEY,
   getDailyShadowboxes,
   getDayNumber,
   getStudioSeriesLevels,
@@ -147,8 +148,8 @@ export const VellumApp: React.FC = () => {
     if (!check.valid) return null;
     return {
       id: `shared-${boxCode.slice(0, 10)}`,
-      title: params.get('title') || 'Shared Shadowbox',
-      author: params.get('by') || 'redditor',
+      title: (params.get('title') || 'Shared Shadowbox').trim().slice(0, 28) || 'Shared Shadowbox',
+      author: (params.get('by') || 'redditor').trim().slice(0, 24) || 'redditor',
       targetSheets: decoded,
       initialSheets: scrambleCustomShadowbox(decoded, boxCode),
       allowFlip: check.allowFlip,
@@ -170,7 +171,12 @@ export const VellumApp: React.FC = () => {
   const [dayKey, setDayKey] = useState<string>(() => {
     const params = new URLSearchParams(window.location.search);
     const paramDay = params.get('day');
-    if (paramDay && /^\d{4}-\d{2}-\d{2}$/.test(paramDay) && paramDay <= todayUtc) {
+    if (
+      paramDay &&
+      /^\d{4}-\d{2}-\d{2}$/.test(paramDay) &&
+      paramDay >= EPOCH_DAY_KEY &&
+      paramDay <= todayUtc
+    ) {
       return paramDay;
     }
     return todayUtc;
@@ -181,7 +187,9 @@ export const VellumApp: React.FC = () => {
 
   const [communityList, setCommunityList] = useState<CommunityPuzzleItem[]>(() => {
     const seeded = buildCuratedCommunityPuzzles();
-    return urlSharedPuzzle ? [urlSharedPuzzle, ...seeded] : seeded;
+    return urlSharedPuzzle
+      ? [urlSharedPuzzle, ...seeded.filter((p) => p.shareCode !== urlSharedPuzzle.shareCode)]
+      : seeded;
   });
   const communityLevels = useMemo(
     () => communityList.map((item, idx) => communityToLevel(item, idx)),
@@ -306,7 +314,12 @@ export const VellumApp: React.FC = () => {
       setLeaderboard(res.leaderboard);
       setCommunityList((prev) => {
         const merged = urlSharedPuzzle
-          ? [urlSharedPuzzle, ...res.communityPuzzles.filter((p) => p.id !== urlSharedPuzzle.id)]
+          ? [
+              urlSharedPuzzle,
+              ...res.communityPuzzles.filter(
+                (p) => p.id !== urlSharedPuzzle.id && p.shareCode !== urlSharedPuzzle.shareCode
+              ),
+            ]
           : res.communityPuzzles;
         return merged.length > 0 ? merged : prev;
       });
@@ -407,7 +420,18 @@ export const VellumApp: React.FC = () => {
     (deltaDays: number) => {
       const nextDay = shiftDayKey(dayKey, deltaDays);
       if (deltaDays > 0 && nextDay > todayUtc) return;
+      if (deltaDays < 0 && nextDay < EPOCH_DAY_KEY) return;
       const st0 = getDailyShadowboxes(nextDay)[0]!;
+      const clearedProgress: PlayerDailyProgress = {
+        dayKey: nextDay,
+        completedStages: Array.from({ length: DAILY_STAGE_COUNT }, () => false),
+        stageMoves: Array.from({ length: DAILY_STAGE_COUNT }, () => 0),
+        stageSolvedSheets: Array.from({ length: DAILY_STAGE_COUNT }, () => null),
+        completedAll: false,
+      };
+      dailyProgressRef.current = clearedProgress;
+      setDailyProgress(clearedProgress);
+      setPercentile(null);
       setDayKey(nextDay);
       setPlayMode('daily');
       setDailyIdx(0);
@@ -576,6 +600,7 @@ export const VellumApp: React.FC = () => {
       }
       setSheets(nextSheets);
       setMovesUsed(nextMoves);
+      setSwapColorSourceId(null);
       setHintBanner(null);
       setHighlightedSheetId(null);
 
@@ -843,6 +868,14 @@ export const VellumApp: React.FC = () => {
       }
       const srcId = swapColorSourceId;
       setSwapColorSourceId(null);
+      const srcSheet = sheets.find((s) => s.id === srcId);
+      const dstSheet = sheets.find((s) => s.id === sheetId);
+      if (!srcSheet || !dstSheet) return;
+      if (srcSheet.pigment === dstSheet.pigment && srcSheet.material === dstSheet.material) {
+        setStatusToast('Those two sheets already share the same paper material.');
+        window.setTimeout(() => setStatusToast(null), 2200);
+        return;
+      }
       applySheetChange(
         (prev) => {
           const a = prev.find((s) => s.id === srcId);
@@ -857,7 +890,7 @@ export const VellumApp: React.FC = () => {
         'reorder'
       );
     },
-    [currentLevel.allowColorSwap, solved, swapColorSourceId, applySheetChange]
+    [currentLevel.allowColorSwap, solved, swapColorSourceId, sheets, applySheetChange]
   );
 
   const handleHintClick = () => {
@@ -869,12 +902,24 @@ export const VellumApp: React.FC = () => {
       if (hint.action === 'color') {
         applySheetChange(
           (prev) => {
-            const donor = prev.find(
-              (s) =>
-                s.id !== hint.sheetId &&
-                s.pigment === hint.targetPigment &&
-                s.material === hint.targetMaterial
-            );
+            const isUnsolvedColor = (s: PaperSheet) => {
+              const t = currentLevel.targetSheets.find((ts) => ts.id === s.id);
+              return !t || t.pigment !== s.pigment || t.material !== s.material;
+            };
+            const donor =
+              prev.find(
+                (s) =>
+                  s.id !== hint.sheetId &&
+                  s.pigment === hint.targetPigment &&
+                  s.material === hint.targetMaterial &&
+                  isUnsolvedColor(s)
+              ) ??
+              prev.find(
+                (s) =>
+                  s.id !== hint.sheetId &&
+                  s.pigment === hint.targetPigment &&
+                  s.material === hint.targetMaterial
+              );
             const cur = prev.find((s) => s.id === hint.sheetId);
             if (!cur) return prev;
             return prev.map((s) => {
@@ -922,7 +967,10 @@ export const VellumApp: React.FC = () => {
     setHintBanner(hint.message);
   };
 
-  const handlePublishCommunity = async (title: string, targetSheets: PaperSheet[]) => {
+  const handlePublishCommunity = async (
+    title: string,
+    targetSheets: PaperSheet[]
+  ): Promise<{ ok: boolean; error?: string }> => {
     const res = await publishCommunityPuzzle({ title, targetSheets, postComment: true });
     if (res.ok) {
       setCommunityList((prev) => [res.puzzle, ...prev]);
@@ -945,7 +993,9 @@ export const VellumApp: React.FC = () => {
       setResetNonce((n) => n + 1);
       setStatusToast(res.message);
       window.setTimeout(() => setStatusToast(null), 3200);
+      return { ok: true };
     }
+    return { ok: false, error: res.error || res.message || 'Could not publish community shadowbox.' };
   };
 
   const handleCopyCommunityLink = async (item: CommunityPuzzleItem) => {
@@ -1019,6 +1069,8 @@ export const VellumApp: React.FC = () => {
         }
       }
       if (showReport || showGallery || showComposer || showGuide) return;
+      const targetTag = (e.target as HTMLElement | null)?.tagName;
+      if (targetTag === 'INPUT' || targetTag === 'TEXTAREA' || targetTag === 'SELECT') return;
       if ((e.ctrlKey || e.metaKey || !e.altKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         handleUndo();
@@ -1099,11 +1151,12 @@ export const VellumApp: React.FC = () => {
         ? '#d49a1a'
         : '#8b8173';
 
+  const isPrevDayDisabled = dayKey <= EPOCH_DAY_KEY;
   const isNextDayDisabled = dayKey >= todayUtc;
   const boxMaxWidthClass =
     sheets.length >= 4
-      ? 'max-w-[min(43vw,calc(100dvh-372px),336px)] sm:max-w-[min(44vw,calc(100dvh-328px),336px)]'
-      : 'max-w-[min(44vw,calc(100dvh-322px),336px)]';
+      ? 'max-w-[min(43vw,max(118px,calc(100dvh-404px)),336px)] sm:max-w-[min(44vw,calc(100dvh-328px),336px)]'
+      : 'max-w-[min(44vw,max(124px,calc(100dvh-332px)),336px)]';
 
   return (
     <div className="atelier-desk flex h-dvh w-full flex-col items-center justify-between overflow-hidden px-2.5 py-1.5 sm:px-6 sm:py-3">
@@ -1159,9 +1212,10 @@ export const VellumApp: React.FC = () => {
               <>
                 <button
                   type="button"
+                  disabled={isPrevDayDisabled}
                   onClick={() => handleChangeDay(-1)}
-                  className="icon-press flex h-6 w-6 items-center justify-center rounded-full text-[#4d463c] hover:bg-[#1e1b18]/8"
-                  title="Previous day"
+                  className="icon-press flex h-6 w-6 items-center justify-center rounded-full text-[#4d463c] hover:bg-[#1e1b18]/8 disabled:cursor-not-allowed disabled:opacity-25"
+                  title={isPrevDayDisabled ? 'Daily #001 is the first exhibition' : 'Previous day'}
                   aria-label="Previous day"
                 >
                   <CaretLeft size={12} weight="bold" />
@@ -1604,7 +1658,8 @@ export const VellumApp: React.FC = () => {
                   title="Watch layer-by-layer assembly"
                 >
                   <Play size={12} weight="fill" />
-                  <span>Watch Stack</span>
+                  <span className="hidden min-[420px]:inline">Watch Stack</span>
+                  <span className="min-[420px]:hidden">Replay</span>
                 </button>
                 {activeCommunityItem && (
                   <button
@@ -1744,7 +1799,7 @@ export const VellumApp: React.FC = () => {
                             data-no-drag="true"
                             onClick={() => handleMoveSheet(idx, idx - 1)}
                             disabled={idx === 0}
-                            className="icon-press flex h-4.5 w-4 items-center justify-center rounded text-[#2b2620] hover:bg-[#1e1b18]/10 disabled:opacity-25 sm:h-5.5 sm:w-5"
+                            className="icon-press flex h-5 w-5 items-center justify-center rounded text-[#2b2620] hover:bg-[#1e1b18]/10 disabled:opacity-25 sm:h-5.5 sm:w-5"
                             title="Move deeper (behind)"
                             aria-label={`Move sheet ${idx + 1} back`}
                           >
@@ -1756,7 +1811,7 @@ export const VellumApp: React.FC = () => {
                             data-no-drag="true"
                             onClick={() => handleMoveSheet(idx, idx + 1)}
                             disabled={idx === sheets.length - 1}
-                            className="icon-press flex h-4.5 w-4 items-center justify-center rounded text-[#2b2620] hover:bg-[#1e1b18]/10 disabled:opacity-25 sm:h-5.5 sm:w-5"
+                            className="icon-press flex h-5 w-5 items-center justify-center rounded text-[#2b2620] hover:bg-[#1e1b18]/10 disabled:opacity-25 sm:h-5.5 sm:w-5"
                             title="Move closer (in front)"
                             aria-label={`Move sheet ${idx + 1} forward`}
                           >
@@ -1828,7 +1883,7 @@ export const VellumApp: React.FC = () => {
                             type="button"
                             data-no-drag="true"
                             onClick={() => handleRotateSheet(sheet.id)}
-                            className="icon-press flex h-4.5 w-4.5 items-center justify-center rounded text-[#1e1b18] hover:bg-[#1e1b18]/12 sm:h-5.5 sm:w-5.5"
+                            className="icon-press flex h-5 w-5 items-center justify-center rounded text-[#1e1b18] hover:bg-[#1e1b18]/12 sm:h-5.5 sm:w-5.5"
                             title={`Rotate ${sheetName} 90° clockwise`}
                             aria-label={`Rotate ${sheetName} 90 degrees`}
                           >
@@ -1840,7 +1895,7 @@ export const VellumApp: React.FC = () => {
                               type="button"
                               data-no-drag="true"
                               onClick={() => handleFlipSheet(sheet.id)}
-                              className={`icon-press flex h-4.5 w-4.5 items-center justify-center rounded sm:h-5.5 sm:w-5.5 ${
+                              className={`icon-press flex h-5 w-5 items-center justify-center rounded sm:h-5.5 sm:w-5.5 ${
                                 sheet.flipped
                                   ? 'bg-[#5e2e87] text-[#f6f1e6]'
                                   : 'text-[#1e1b18] hover:bg-[#1e1b18]/12'
@@ -1857,7 +1912,7 @@ export const VellumApp: React.FC = () => {
                               type="button"
                               data-no-drag="true"
                               onClick={() => handleInvertSheet(sheet.id)}
-                              className={`icon-press flex h-4.5 w-4.5 items-center justify-center rounded sm:h-5.5 sm:w-5.5 ${
+                              className={`icon-press flex h-5 w-5 items-center justify-center rounded sm:h-5.5 sm:w-5.5 ${
                                 sheet.inverted
                                   ? 'bg-[#1e1b18] text-[#f6f1e6]'
                                   : 'text-[#1e1b18] hover:bg-[#1e1b18]/12'

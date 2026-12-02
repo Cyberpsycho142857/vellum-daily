@@ -18,6 +18,7 @@ import {
   getCutoutSvgPath,
   getMaterialLabel,
   getPigmentHex,
+  isShapeStrictlyChiral,
   SHAPE_LABELS,
   validateCustomShadowbox,
 } from '../../shared/vellumEngine.ts';
@@ -31,9 +32,14 @@ import type {
 import { playDepthReorder, playSheetTurn } from '../lib/sound.ts';
 import { ShadowboxCanvas } from './ShadowboxCanvas.tsx';
 
+export type PublishCommunityResult = {
+  ok: boolean;
+  error?: string;
+};
+
 type ComposerModalProps = {
   open: boolean;
-  onPublish: (title: string, targetSheets: PaperSheet[]) => Promise<void>;
+  onPublish: (title: string, targetSheets: PaperSheet[]) => Promise<PublishCommunityResult>;
   onClose: () => void;
 };
 
@@ -84,10 +90,12 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
   const [selectedIdx, setSelectedIdx] = useState(2);
   const [shapeTab, setShapeTab] = useState<ShapeTab>('stamps');
   const [publishing, setPublishing] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
 
   const validation = useMemo(() => validateCustomShadowbox(sheets), [sheets]);
   const activeSheet = sheets[selectedIdx] ?? sheets[0]!;
   const activeIsStamp = ART_STAMP_SET.has(activeSheet.shape);
+  const activeIsChiral = isShapeStrictlyChiral(activeSheet.shape);
 
   if (!open) return null;
 
@@ -101,7 +109,17 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
 
   const updateActive = (patch: Partial<PaperSheet>) => {
     playSheetTurn(600);
-    setSheets((prev) => prev.map((s, idx) => (idx === selectedIdx ? { ...s, ...patch } : s)));
+    setPublishError(null);
+    setSheets((prev) =>
+      prev.map((s, idx) => {
+        if (idx !== selectedIdx) return s;
+        const next = { ...s, ...patch };
+        if (patch.shape && !isShapeStrictlyChiral(patch.shape)) {
+          next.flipped = false;
+        }
+        return next;
+      })
+    );
   };
 
   const moveSheet = (from: number, to: number) => {
@@ -171,7 +189,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
           pigment: 2,
           material: 'vellum',
           rotation: 0,
-          flipped: !useWindow && Math.random() < 0.35,
+          flipped: !useWindow && isShapeStrictlyChiral(stamps[0]!) && Math.random() < 0.35,
           inverted: useWindow,
         },
         {
@@ -180,7 +198,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
           pigment: 4,
           material: Math.random() < 0.65 ? 'card' : 'vellum',
           rotation: 0,
-          flipped: Math.random() < 0.45,
+          flipped: isShapeStrictlyChiral(stamps[1]!) && Math.random() < 0.45,
           inverted: false,
         },
         {
@@ -199,6 +217,7 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
       }
     }
     const chosen = validDraft ?? INITIAL_DRAFT.map((s) => ({ ...s }));
+    setPublishError(null);
     setSheets(chosen);
     setSelectedIdx(2);
     setShapeTab(ART_STAMP_SET.has(chosen[2]!.shape) ? 'stamps' : 'geometric');
@@ -208,10 +227,15 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
   const handleSubmit = async () => {
     if (!validation.valid || publishing) return;
     setPublishing(true);
+    setPublishError(null);
     try {
       const normalized = sheets.map((s, idx) => ({ ...s, id: `sheet-${idx + 1}` }));
-      await onPublish(title.trim() || 'Untitled Study', normalized);
-      onClose();
+      const result = await onPublish(title.trim() || 'Untitled Study', normalized);
+      if (result.ok) {
+        onClose();
+      } else {
+        setPublishError(result.error || 'Could not publish right now — please try again.');
+      }
     } finally {
       setPublishing(false);
     }
@@ -412,9 +436,15 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
                   </button>
                   <button
                     type="button"
+                    disabled={!activeIsChiral}
                     onClick={() => updateActive({ flipped: !activeSheet.flipped })}
-                    className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold ${
-                      activeSheet.flipped
+                    title={
+                      activeIsChiral
+                        ? 'Mirror asymmetric silhouette horizontally (⇄)'
+                        : 'Symmetric shape — pick an asymmetric stamp to flip'
+                    }
+                    className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${
+                      activeSheet.flipped && activeIsChiral
                         ? 'border-[#5e2e87] bg-[#5e2e87] text-[#f6f1e6]'
                         : 'craft-btn'
                     }`}
@@ -571,6 +601,15 @@ export const ComposerModal: React.FC<ComposerModalProps> = ({ open, onPublish, o
                 </div>
               )}
             </div>
+
+            {publishError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-[#e04231]/35 bg-[#e04231]/10 px-2.5 py-2 text-[11px] font-semibold text-[#a5281a]"
+              >
+                {publishError}
+              </div>
+            )}
 
             <button
               type="button"

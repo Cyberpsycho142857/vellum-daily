@@ -550,7 +550,12 @@ export const ShadowboxCanvas: React.FC<ShadowboxCanvasProps> = ({
 
   // Continuous, 100% interruptible spring renderer with cached settled bitmap (zero double-render / compare burn!)
   useEffect(() => {
-    if (view3D) return;
+    if (view3D) {
+      // Clear 2D spring state while unmounted in 3D view so exiting 3D snaps cleanly without ghost-spinning
+      springsRef.current.clear();
+      settledSigRef.current = null;
+      return;
+    }
     const canvas = canvasRef.current;
     if (!canvas) return;
     if (canvas.width !== canvasDim || canvas.height !== canvasDim) {

@@ -1044,10 +1044,17 @@ function sheetsVisuallyIdentical(a: PaperSheet, b: PaperSheet): boolean {
   return true;
 }
 
+const chiralityCache = new Map<string, boolean>();
+
 /**
  * Check if a cutout shape OR bespoke sheet layer is genuinely chiral (no 90° rotation of unflipped matches flipped=true).
+ * Memoized by shape/customLayerId so React hover renders stay O(1) with zero raycast stutter.
  */
 export function isSheetStrictlyChiral(sheet: Pick<PaperSheet, 'shape' | 'customLayerId'>): boolean {
+  const key = sheet.customLayerId ? `L:${sheet.customLayerId}` : `S:${sheet.shape}`;
+  const cached = chiralityCache.get(key);
+  if (cached !== undefined) return cached;
+
   const flippedRef: PaperSheet = {
     id: 'ref',
     shape: sheet.shape,
@@ -1061,9 +1068,11 @@ export function isSheetStrictlyChiral(sheet: Pick<PaperSheet, 'shape' | 'customL
   for (const rot of [0, 1, 2, 3] as const) {
     const probe: PaperSheet = { ...flippedRef, flipped: false, rotation: rot };
     if (sheetsVisuallyIdentical(flippedRef, probe)) {
+      chiralityCache.set(key, false);
       return false;
     }
   }
+  chiralityCache.set(key, true);
   return true;
 }
 
